@@ -54,6 +54,17 @@ built or installed.
   (the October 14 refresh was persisted within five seconds), so edits must be made
   while Steam is closed. Edited entries survived three restarts.
 
+## Split appinfo cache (v30)
+
+- Newer clients can replace `appinfo.vdf` with an `appinfo` folder of
+  `appinfo_*.vdf` files. Each has its own index, key table and data region.
+- Gluon only reads this format. It prefers `appinfo.vdf` when both exist, and rejects
+  the whole set if any file is invalid or changes during a read.
+- The old change number is not available there, so migration cannot restore fields.
+  It stops only when an app still shows every edit the retired writer made; a game
+  that has since gained a real Mac build does not match that pattern.
+- Verified with synthetic files only. No real v30 cache has been tested yet.
+
 ## Launcher behaviour
 
 - Environment Steam provides: `SteamAppId`, `SteamGameId`, `SteamOverlayGameId`,

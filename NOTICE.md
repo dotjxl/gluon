@@ -63,7 +63,9 @@ corresponding source archive containing the patched client sources and Dobby.
 The compatibility tool layout and Steam UI updates adapt NotProton revisions
 cfad0baaabd8cc447cc6362009c29e7013015e72 and
 bc3052a546fb5224b1891ff959bc5deab5281b8b. The compatibility message type
-lookup and its tests come from c7551df3cf071960a476cf08fad93df7e88416c9.
+lookup and its tests come from c7551df3cf071960a476cf08fad93df7e88416c9. The
+compatibility manager identity guard comes from
+a3b107b8114bf46ab39454a9760d641d41050519.
 These backports retain the upstream GPL-3.0 license.
 
 Dobby is Apache-2.0 at revision 5dfc8546954ce3b3198132ab13fddb89ee92cdd7:

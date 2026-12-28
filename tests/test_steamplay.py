@@ -234,6 +234,22 @@ class SteamPlayTests(unittest.TestCase):
         (package / 'steam_client_signed-2_osx.installed').write_text('fixture installed inventory')
         self.assertEqual(steamplay.client_build(self.root), '789')
 
+    def test_beta_build_label_tracks_channel_and_requires_an_installed_inventory(self):
+        package = self.root / 'package'
+        (package / 'beta').write_text('publicbeta\n')
+        (package / 'steam_client_publicbeta_osx.manifest').write_text('"osx" { "version" "456" }')
+        inventory = package / 'steam_client_publicbeta_osx.installed'
+        self.assertEqual(steamplay.client_build(self.root), '123')
+        inventory.symlink_to(package / 'steam_client_macos.installed')
+        self.assertEqual(steamplay.client_build(self.root), '123')
+        inventory.unlink()
+        inventory.write_text('installed')
+        self.assertEqual(steamplay.client_build(self.root), '456')
+        (package / 'beta').unlink()
+        self.assertEqual(steamplay.client_build(self.root), '123')
+        (package / 'steam_client_macos.installed').unlink()
+        self.assertEqual(steamplay.client_build(self.root), '456')
+
     def test_missing_steam(self):
         with self.assertRaisesRegex(steamplay.SteamPlayError, 'missing'):
             self.installation.install(str(self.app.parent / 'absent.app'))

@@ -34,6 +34,15 @@ MAGICS = vdf.APPINFO_MAGICS
 class AppInfoShards:
     """Read-only v30 index. Every shard owns a separate key table and data region."""
 
+    @staticmethod
+    def files(directory: Path) -> List[Path]:
+        if directory.is_symlink() or not directory.is_dir():
+            raise vdf.VDFError("invalid appinfo folder")
+        files = sorted(directory.glob("appinfo_*.vdf"))
+        if any(path.is_symlink() or not path.is_file() for path in files):
+            raise vdf.VDFError("invalid appinfo shard")
+        return files
+
     def __init__(self, files: List[Path]):
         self._records = {}
         if not files:

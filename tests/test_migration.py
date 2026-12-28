@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from gluon import appinfo, legacy_cloud, migration, steam, vdf
+from appinfo_fixtures import shard_bytes
 
 
 def cache_bytes(ai, change=1):
@@ -57,6 +58,45 @@ class MigrationTests(unittest.TestCase):
         self.cache.write_bytes(cache_bytes(new, change=2))
         migration.migrate()
         self.assertEqual(self.read(), new)
+
+    def test_shard_replacement_remains_read_only_even_when_legacy_values_persist(self):
+        self.cache.unlink()
+        directory = self.cache.with_suffix('')
+        directory.mkdir()
+        member = directory / 'appinfo_7b.vdf'
+        current = shard_bytes({123: self.original})
+        member.write_bytes(current)
+        migration.migrate()
+        self.assertEqual(member.read_bytes(), current)
+        for problem in (shard_bytes({123: self.enabled}), current[:-4]):
+            member.write_bytes(problem)
+            with self.assertRaises(migration.MigrationError):
+                migration.migrate()
+            self.assertEqual(member.read_bytes(), problem)
+        self.assertFalse(self.cache.exists())
+
+    def test_shards_distinguish_a_new_mac_port_from_carried_over_edits(self):
+        state = json.loads(self.state.read_text())
+        state['123']['original'].update({'depots/1/config/oslist': 'windows',
+                                         'depots/9/config/oslist': 'windows',
+                                         'config/launch/0/config/oslist': 'windows'})
+        self.state.write_text(json.dumps(state))
+        self.cache.unlink()
+        directory = self.cache.with_suffix('')
+        directory.mkdir()
+
+        def write(windows):
+            # Depot 9 has since been removed from the game.
+            (directory / 'appinfo_7b.vdf').write_bytes(shard_bytes({123: {
+                'common': {'oslist': 'windows,macos', 'osextended': 'macos64'},
+                'depots': {'1': {'config': {'oslist': windows}}, '2': {'config': {'oslist': 'macos'}}},
+                'config': {'launch': {'0': {'config': {'oslist': windows}}}}}}))
+
+        write('windows')
+        migration.migrate()
+        write('windows,macos')
+        with self.assertRaisesRegex(migration.MigrationError, 'possible legacy edits'):
+            migration.migrate()
 
     def test_user_changes_block_restore_without_overwriting(self):
         self.enabled['common']['oslist'] = 'windows,macos,linux'

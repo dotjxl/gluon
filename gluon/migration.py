@@ -5,6 +5,7 @@ import base64
 import json
 import hashlib
 from pathlib import Path
+import struct
 import uuid
 
 from . import appinfo, install, legacy_cloud, steam, vdf
@@ -48,6 +49,37 @@ def _expected(path, original):
     if word not in parts:
         parts.append(word)
     return ",".join(parts)
+
+
+def _verify_replacement_cache(directory, state):
+    # The retired writer never wrote shards. They have no legacy change number
+    # we can use to restore fields. Refuse a possible carry-over of the old edits.
+    try:
+        cache = appinfo.AppInfoShards(appinfo.AppInfoShards.files(directory))
+        for appid, record in state.items():
+            if not appid.isdigit() or not isinstance(record, dict):
+                raise MigrationError("invalid legacy app record")
+            current = cache.metadata(int(appid))
+            if current is None:
+                continue
+            # The old writer skipped games with a Mac build and marked every Windows
+            # entry at once. A real Mac port leaves the Windows depots and launch
+            # entries alone, so only the complete pattern is evidence of our edits.
+            marked = []
+            for name, packed in record.get("original", {}).items():
+                keys = name.split("/")
+                if keys == ["ufs"]:
+                    continue  # Always recorded beside common/oslist, never alone.
+                original, parent = _unpack(packed), _get(current, keys[:-1])
+                if original == _expected(keys, original) or not isinstance(parent, dict):
+                    continue
+                value = parent.get(keys[-1])
+                marked.append(value == _expected(keys, value))
+            if marked and all(marked):
+                raise MigrationError("possible legacy edits in Steam's new appinfo cache for "
+                                     + appid + "; refresh Steam metadata before retrying")
+    except (OSError, ValueError, struct.error, IndexError) as error:
+        raise MigrationError("cannot verify the replacement appinfo cache; backups retained") from error
 
 
 def migrate():
@@ -105,6 +137,8 @@ def migrate():
         after = cache.dumps()
         if after != before:
             changes[cache_path] = (before, after)
+    elif state and cache_path.with_suffix("").is_dir():
+        _verify_replacement_cache(cache_path.with_suffix(""), state)
     elif state:
         conflicts.append("legacy appinfo cache is missing")
 

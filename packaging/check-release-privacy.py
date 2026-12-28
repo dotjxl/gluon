@@ -56,6 +56,7 @@ class Audit:
         parts = PurePosixPath(name).parts
         leaf = parts[-1].lower() if parts else ""
         if (PRIVATE_DIRS.intersection(parts) or leaf in PRIVATE_NAMES or
+                (leaf.startswith("appinfo_") and leaf.endswith(".vdf")) or
                 leaf.startswith((".env", "ssfn")) or leaf.endswith((".p12", ".pfx"))):
             self.findings.add((name, "private filename"))
 

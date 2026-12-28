@@ -159,25 +159,32 @@ def find_app(explicit=None, *, recorded=(), excluded=()):
 
 
 def client_build(root):
-    versions = set()
+    stable, beta = set(), set()
+    beta_selected = False
     for base in (root, root / "Steam.AppBundle/Steam/Contents/MacOS"):
-        for name in ("steam_client_macos.installed", "steam_client_osx.installed",
-                     "steam_client_macos.manifest", "steam_client_osx.manifest",
-                     "steam_client_signed_osx.manifest", "steam_client_signed-2_osx.manifest"):
-            path = base / "package" / name
-            if not path.is_file() or path.is_symlink():
+        package = base / "package"
+        marker = package / "beta"
+        if marker.is_file() and not marker.is_symlink():
+            beta_selected |= marker.read_bytes().strip() == b"publicbeta"
+        for channel in ("macos", "osx", "signed_osx", "signed-2_osx", "publicbeta_osx"):
+            inventory = package / ("steam_client_%s.installed" % channel)
+            if not inventory.is_file() or inventory.is_symlink():
                 continue
-            if path.suffix == ".manifest" and not path.with_suffix(".installed").is_file():
-                continue
-            try:
-                data = vdf.load(str(path))
-            except vdf.VDFError:
-                continue
-            for section in data.values():
-                if isinstance(section, dict):
-                    version = vdf.iget(section, "version")
-                    if isinstance(version, str) and version.isdigit():
-                        versions.add(version)
+            versions = beta if channel == "publicbeta_osx" else stable
+            for path in (inventory.with_suffix(".manifest"), inventory):
+                if not path.is_file() or path.is_symlink():
+                    continue
+                try:
+                    data = vdf.load(str(path))
+                except vdf.VDFError:
+                    continue
+                for section in data.values():
+                    if isinstance(section, dict):
+                        version = vdf.iget(section, "version")
+                        if isinstance(version, str) and version.isascii() and version.isdigit() and len(version) <= 20:
+                            versions.add(version)
+    # Both channels can remain on disk after the user switches back to stable.
+    versions = beta if beta and (beta_selected or not stable) else stable
     if not versions:
         raise SteamPlayError("cannot identify the installed Steam build; open Steam to finish its update, then quit it")
     # Signed-channel manifests coexist with stale unsigned-channel manifests.

@@ -58,12 +58,11 @@ def _metadata_watch():
     directory = path.with_suffix('')
     watch[str(directory)] = _stamp(directory)
     if watch[str(directory)] != '-':
-        if directory.is_symlink() or not directory.is_dir():
-            raise MetadataBusy('Invalid Steam appinfo folder')
-        for shard in sorted(directory.glob('appinfo_*.vdf')):
-            if shard.is_symlink() or not shard.is_file():
-                raise MetadataBusy('Invalid Steam appinfo shard')
-            watch[str(shard)] = _stamp(shard)
+        try:
+            for shard in appinfo.AppInfoShards.files(directory):
+                watch[str(shard)] = _stamp(shard)
+        except (OSError, vdf.VDFError) as error:
+            raise MetadataBusy('Steam appinfo folder changed during inspection.') from error
     return watch
 
 
