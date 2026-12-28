@@ -47,6 +47,7 @@ done
 for check in sigcheck callscheck webpatch-fixtures spawn-env activatecheck compatcheck compatsvc-check launch-shell; do
     make -C "$src" -s "$check"
 done
+python3 "$here/steamplay/check-steam-ui.py"
 mkdir -p "$payload/signatures/macos.arm64" "$payload/licenses" "$here/dist"
 cp "$src/out/notproton.dylib" "$payload/gluon-steamplay.dylib"
 cp "$src/out/appinfo" "$payload/appinfo"

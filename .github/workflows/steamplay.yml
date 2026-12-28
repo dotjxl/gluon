@@ -5,6 +5,11 @@ on:
   pull_request:
     paths: ["steamplay/**", "gluon/**", "tool/**", "tools/**", "packaging/**", "tests/**", ".github/workflows/steamplay.yml"]
   workflow_dispatch:
+    inputs:
+      check_published_ui:
+        description: Parse the current stable and beta macOS Steam UI with Gluon's compiled transform
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -33,6 +38,15 @@ jobs:
           steamplay/build.sh 2>&1 | tee build/evidence/steamplay-build.log
       - name: Native signing and restoration fixture
         run: python3 steamplay/check-bundle.py
+      - name: Verify published Steam UI modules
+        if: inputs.check_published_ui
+        run: |
+          set -o pipefail
+          result=0
+          for channel in stable beta; do
+            python3 steamplay/check-steam-ui.py --channel "$channel" 2>&1 | tee "build/evidence/ui-$channel.log" || result=1
+          done
+          exit "$result"
       - name: Package layout fixture
         run: |
           mkdir -p build/fixture-runtime/bin build/fixture-runtime/licenses

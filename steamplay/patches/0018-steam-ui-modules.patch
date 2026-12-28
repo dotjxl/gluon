@@ -1,0 +1,309 @@
+Adapt the template-literal compatibility page and platform filters from NotProton cfad0baaabd8cc447cc6362009c29e7013015e72 and bc3052a546fb5224b1891ff959bc5deab5281b8b (GPL-3.0).
+
+diff --git a/dylib/feats/webpatch.c b/dylib/feats/webpatch.c
+index 7a0a35f..d2104cc 100644
+--- a/dylib/feats/webpatch.c
++++ b/dylib/feats/webpatch.c
+@@ -20,7 +20,11 @@
+ #define NP_C10 "\024"
+ #define NP_C11 "\025"
+ #define NP_C12 "\026"
+-#define NP_CAP_MAX 12
++// Separate string captures for the CSS module names in the current toolbar.
++#define NP_S1 "\016"
++#define NP_S2 "\017"
++#define NP_S3 "\020"
++#define NP_CAP_MAX 15
+ 
+ // Stands for the name set by np_webpatch_set_fallback_tool.
+ #define NP_FALLBACK_TOOL "\021"
+@@ -58,6 +62,7 @@ static int is_ident_char(unsigned char c) {
+ static int cap_index(unsigned char c) {
+     if (c >= (unsigned char)NP_C1[0] && c <= (unsigned char)NP_C8[0]) return c - NP_C1[0];
+     if (c >= (unsigned char)NP_C9[0] && c <= (unsigned char)NP_C12[0]) return c - NP_C9[0] + 8;
++    if (c >= (unsigned char)NP_S1[0] && c <= (unsigned char)NP_S3[0]) return c - NP_S1[0] + 12;
+     return -1;
+ }
+ 
+@@ -123,9 +128,10 @@ static size_t match_at(const char *src, size_t len, size_t pos,
+             continue;
+         }
+ 
+-        if (s >= len || (src[s] >= '0' && src[s] <= '9')) return 0;
++        if (s >= len || (ci < 12 && src[s] >= '0' && src[s] <= '9')) return 0;
+         size_t run = 0;
+-        while (s + run < len && is_ident_char((unsigned char)src[s + run])) run++;
++        while (s + run < len && (is_ident_char((unsigned char)src[s + run]) ||
++                                 (ci >= 12 && src[s + run] == '-'))) run++;
+         if (run == 0) return 0;
+ 
+         if (caps[ci].at) {
+@@ -425,6 +431,35 @@ static const np_gate_t g_gates_selecttool[] = {
+       NP_COMPAT_HINT, 1, 0 },
+ };
+ 
++// Steam's bundled UI now uses local identifiers and template literals.
++// Keep both per-game entries and the global Settings page in one transaction.
++static const np_gate_t g_gates_selecttool_ui[] = {
++    { NP_C1 "()&&" NP_C2 ".push({title:" NP_C3 "(`#AppProperties_CompatibilityPage`)",
++      "true&&" NP_C2 ".push({title:" NP_C3 "(`#AppProperties_CompatibilityPage`)", 2, 0 },
++    { "Compatibility:{visible:" NP_C1 "&&" NP_C2 "(),title:" NP_C3 "(`#Settings_Page_Compatibility`)",
++      "Compatibility:{visible:" NP_C1 ",title:\"Gluon\"", 1, 0 },
++    { "function " NP_C1 "(" NP_C2 "){return(0," NP_C3 ".jsxs)(" NP_C4 ",{label:" NP_C5
++      "(`#Settings_SteamPlay_SteamPlay`),children:[(0," NP_C3 ".jsx)(" NP_C6 ",{}),"
++      "(0," NP_C3 ".jsx)(" NP_C7 ",{setting:`compat_show_all_tools`,",
++      "function " NP_C1 "(" NP_C2 "){return(0," NP_C3 ".jsxs)(" NP_C4 ",{label:\"Gluon\","
++      "children:[globalThis.__GLUON_SETTINGS__.render(" NP_C3 ".jsx),(0," NP_C3 ".jsx)(" NP_C6 ",{}),"
++      "(0," NP_C3 ".jsx)(" NP_C7 ",{setting:`compat_show_all_tools`,", 1, 0 },
++    // Keep the original React hook unconditional. Only the global (no app)
++    // query can supply the verified settings transport.
++    { NP_C1 ".useCallback(" NP_C2 "=>{" NP_C3 ".SpecifyCompatTool({appid:" NP_C4
++      ",tool_name:" NP_C2 "})},[" NP_C4 "])]}",
++      "(" NP_C4 "||(globalThis.__GLUON_SETTINGS__.specifyVerified=(api=>async name=>"
++      "(await api.SpecifyCompatTool({appid:0,tool_name:name}))?.BSuccess?.()===true)(" NP_C3 ")),"
++      NP_C1 ".useCallback(" NP_C2 "=>{" NP_C3 ".SpecifyCompatTool({appid:" NP_C4
++      ",tool_name:" NP_C2 "})},[" NP_C4 "]))]}", 1, 0 },
++    { "get is_invalid_os_type(){return this.most_available_per_client_data.is_invalid_os_type}",
++      GLUON_INVALID_OS_GETTER, 1, 0 },
++    { NP_C1 ".is_invalid_os_type&&(0," NP_C2 ".jsx)(" NP_C3 ",{})",
++      "(globalThis.__GLUON_SETTINGS__.macOnlyLabel(" NP_C2 ".jsx," NP_C1 ".appid)"
++      "||(Boolean(" NP_C1 ".is_invalid_os_type)&&(0," NP_C2 ".jsx)(" NP_C3 ",{})))", 1, 0 },
++    { NP_C1 "(`#GameList_Entry_Invalid_OSType2`)", NP_COMPAT_HINT, 1, 0 },
++};
++
+ #define NP_PLATFORM_LISTS "window.__NOTPROTON_NATIVE_PLATFORM__"
+ #define NP_MAC_64(APP) \
+     "(" NP_PLATFORM_LISTS ".mac.has(" APP ".appid)&&!" APP ".most_available_per_client_data?.is_invalid_os_type)"
+@@ -444,6 +479,14 @@ static const np_gate_t g_fixes[] = {
+       "=globalThis.__GLUON_SETTINGS__?.playBarDetail?.(this)??this.GetDetailsText()," NP_C3
+       "=this.GetProgressBarPct();", 1, 1 },
+ 
++    { "render(){let " NP_C1 "=this.GetStatus()," NP_C2 "=this.GetDetailsText()," NP_C3 "=this.GetProgressBarPct(),",
++      "render(){let " NP_C1 "=this.GetStatus()," NP_C2
++      "=globalThis.__GLUON_SETTINGS__?.playBarDetail?.(this)??this.GetDetailsText()," NP_C3
++      "=this.GetProgressBarPct(),", 1, 1 },
++    { "(`#AddNonSteam_Filter_Exe_MacOS`),rFilePatterns:[`*.app`]",
++      "(`#AddNonSteam_Filter_Exe_MacOS`),rFilePatterns:[`*.app`,`*.exe`]", 1, 0 },
++    { "{strFileTypeName:`Image Files (*.tga,*.png)`,rFilePatterns:[`*.tga`,`*.png`]}",
++      "{strFileTypeName:" NP_IMAGE_FILES_LABEL ",rFilePatterns:[`*.tga`,`*.png`,`*.exe`]}", 1, 0 },
+     // Capture the library's own transport when the CompatManager module loads.
+     { "{ePrivilege:1,eClientExecutionSite:2})}" NP_C1 ".SpecifyCompatTool=" NP_C2 ";",
+       "{ePrivilege:1,eClientExecutionSite:2})}" NP_C1 ".SpecifyCompatTool=(" NP_C2 ");"
+@@ -496,11 +539,19 @@ static const np_gate_t g_fixes[] = {
+       NP_WINDOWS_ONLY_CASE(NP_C3, NP_C5) "case " NP_C1 "." NP_C2 ":return " NP_MAC_CHECK(NP_C3, NP_C5)
+       "(0," NP_C3 ".CI)()&&!(0," NP_C3 ".mP)()?" NP_C4 "(" NP_C5 "):(0,"
+       NP_C3 ".td)()?!0:" NP_C5 ".is_available_on_current_platform&&!" NP_C5 ".is_invalid_os_type;", 1, 0 },
++    // The platform test now sits in numeric filter group 1, option 5.
++    { "case 5:return " NP_C1 "()&&!" NP_C2 "()?" NP_C3 "(" NP_C4 "):" NP_C5 "()?!0:" NP_C4
++      ".is_available_on_current_platform&&!" NP_C4 ".is_invalid_os_type;",
++      "case 5:return " NP_PLATFORM_LISTS ".mac.has(" NP_C4 ".appid)?!" NP_C4
++      ".most_available_per_client_data?.is_invalid_os_type:" NP_PLATFORM_LISTS ".windows.has(" NP_C4
++      ".appid)?!1:" NP_C4 ".is_available_on_current_platform&&!" NP_C4 ".most_available_per_client_data?.is_invalid_os_type;"
++      "case\"notprotonWindows\":return " NP_PLATFORM_LISTS ".windows.has(" NP_C4 ".appid)&&!" NP_MAC_64(NP_C4) ";", 1, 0 },
+ };
+ #define NP_FIX_COUNT (sizeof(g_fixes) / sizeof(g_fixes[0]))
+ 
+-#define NP_NATIVE_MAC_FILTER_FIX (NP_FIX_COUNT - 2)
+-#define NP_UPDATED_NATIVE_MAC_FILTER_FIX (NP_FIX_COUNT - 1)
++#define NP_NATIVE_MAC_FILTER_FIX (NP_FIX_COUNT - 3)
++#define NP_UPDATED_NATIVE_MAC_FILTER_FIX (NP_FIX_COUNT - 2)
++#define NP_UI_NATIVE_MAC_FILTER_FIX (NP_FIX_COUNT - 1)
+ 
+ #define NP_PLATFORM_TIP "\"#GameList_View_Platform_Linux\":\"#GameList_View_Platform_Apple\""
+ #define NP_LOCALIZED_PLATFORM_TIP "(0," NP_C12 ".we)(\"#GameList_View_Platform_Linux\"):(0," NP_C12 \
+@@ -557,6 +608,52 @@ static const np_gate_t g_library_filters[] = {
+ };
+ #define NP_LIBRARY_FILTER_COUNT (sizeof(g_library_filters) / sizeof(g_library_filters[0]))
+ 
++#define NP_WINDOWS_BUTTON_UI \
++    NP_C1 "&&!" NP_C4 "&&(0," NP_C2 ".jsx)(" NP_C3 ",{direction:`top`,nDelayShowMS:240," \
++    "toolTipContent:" NP_LIBRARY_WINDOWS_HINT ",className:" NP_C5 "(`" NP_S1 "`," NP_C7 \
++    "&&`" NP_S2 "`,npWindows&&`" NP_S3 "`),onClick:()=>" NP_C7 \
++    "||npStore.SelectCollectionsAppFilterOption(\"notprotonWindows\",null,!npWindows)," \
++    "children:(0," NP_C2 ".jsx)(\"svg\",{width:13,height:13,viewBox:\"0 0 16 16\",fill:\"currentColor\"," \
++    "\"aria-label\":\"Windows\",children:(0," NP_C2 ".jsx)(\"path\",{d:\"M0 0h7v7H0zm9 0h7v7H9zM0 9h7v7H0zm9 0h7v7H9z\"})})})"
++#define NP_PLATFORM_BUTTON_UI \
++    NP_C1 "&&(0," NP_C2 ".jsxs)(" NP_C3 ",{direction:`top`,nDelayShowMS:240,toolTipContent:" NP_C12 "(" NP_C4 \
++    "?`#GameList_View_Platform_Linux`:`#GameList_View_Platform_Apple`),className:" NP_C5 "(`" NP_S1 "`," NP_C7 \
++    "&&`" NP_S2 "`," NP_C8 "&&`" NP_S3 "`),onClick:()=>" NP_C7 "||" NP_C9 "(1,5,!" NP_C8 "),children:[" NP_C4 \
++    "&&(0," NP_C2 ".jsx)(" NP_C10 ",{}),!" NP_C4 "&&(0," NP_C2 ".jsx)(" NP_C11 ",{})]})"
++
++static const np_gate_t g_library_filters_ui[] = {
++    { "if(!" NP_C1 "(" NP_C2 "[1]," NP_C4 "(" NP_C5 "))||!" NP_C1 "(" NP_C2 "[2],",
++      "if(!(this.m_filterSpec.notprotonWindows?((npGroup,npCheck)=>{"
++      "const npApple=npGroup.rgOptions.includes(5);return " NP_C1 "({...npGroup,"
++      "rgOptions:[...npGroup.rgOptions.filter(npOption=>npOption!==5),\"notprotonWindows\"]},"
++      "npOption=>npOption===\"notprotonWindows\"?npCheck(npOption)||npApple&&npCheck(5):npCheck(npOption))"
++      "})(" NP_C2 "[1]," NP_C4 "(" NP_C5 ")):" NP_C1 "(" NP_C2 "[1]," NP_C4 "(" NP_C5 ")))||!"
++      NP_C1 "(" NP_C2 "[2],", 2, 0 },
++    { ",strSearchText:" NP_C1 "&&" NP_C1 ".strSearchText||``,filterGroups:",
++      ",strSearchText:" NP_C1 "&&" NP_C1 ".strSearchText||``,"
++      "notprotonWindows:!!" NP_C1 "?.notprotonWindows,filterGroups:", 1, 0 },
++    { "SelectOption(" NP_C1 "," NP_C2 "," NP_C3 "){let " NP_C4 "=this.m_filterSpec.filterGroups[" NP_C1 "].rgOptions;",
++      "SelectOption(" NP_C1 "," NP_C2 "," NP_C3 "){if(" NP_C1 "===\"notprotonWindows\"){"
++      "this.m_filterSpec.notprotonWindows=!!" NP_C3 ";return}let " NP_C4 "=this.m_filterSpec.filterGroups[" NP_C1 "].rgOptions;", 1, 0 },
++    { "Reset(){this.m_filterSpec.strSearchText=``,",
++      "Reset(){this.m_filterSpec.notprotonWindows=!1,this.m_filterSpec.strSearchText=``,", 1, 0 },
++    { "get bIsEmpty(){return this.searchText.length==0&&",
++      "get bIsEmpty(){return!this.m_filterSpec.notprotonWindows&&this.searchText.length==0&&", 1, 0 },
++    { "let " NP_C1 "=this.GetSelectedOptions(1);" NP_C1 ".length>0&&" NP_C3 ".push(" NP_C1 ".map("
++      NP_C4 "=>{if(" NP_C4 "==5){",
++      "let " NP_C1 "=this.GetSelectedOptions(1);this.m_filterSpec.notprotonWindows&&(" NP_C1 "=[..."
++      NP_C1 ",\"notprotonWindows\"]);" NP_C1 ".length>0&&" NP_C3 ".push(" NP_C1 ".map(" NP_C4 "=>{if(" NP_C4
++      "===\"notprotonWindows\")return " NP_LIBRARY_WINDOWS_SUMMARY ";if(" NP_C4 "==5){", 1, 0 },
++    { "," NP_C1 "=" NP_C2 ".currentAppFilter.BIsSelected(1,5);return(0," NP_C4 ".jsxs)(`div`,{className:" NP_C5 ",",
++      "," NP_C1 "=" NP_C2 ".currentAppFilter.BIsSelected(1,5),npStore=" NP_C2 ","
++      "npWindows=!!" NP_C2 ".currentAppFilter.m_filterSpec.notprotonWindows;return(0,"
++      NP_C4 ".jsxs)(`div`,{className:" NP_C5 ",", 1, 0 },
++    { "children:[" NP_PLATFORM_BUTTON_UI, "children:[" NP_WINDOWS_BUTTON_UI "," NP_PLATFORM_BUTTON_UI, 1, 0 },
++};
++#define NP_LIBRARY_FILTER_UI_COUNT (sizeof(g_library_filters_ui) / sizeof(g_library_filters_ui[0]))
++
++_Static_assert(NP_LIBRARY_FILTER_UI_COUNT <= NP_LIBRARY_FILTER_COUNT, "library table too long");
++
+ // Exactly one of the two toolbar anchors has to match.
+ #define NP_LIBRARY_TOOLBAR (NP_LIBRARY_FILTER_COUNT - 2)
+ #define NP_LOCALIZED_LIBRARY_TOOLBAR (NP_LIBRARY_FILTER_COUNT - 1)
+@@ -571,13 +668,17 @@ typedef struct {
+ static const np_ui_shape_t g_shapes[] = {
+     { NP_SHAPE_FORCETOOL,  "#AppProperties_CompatilibityForceTool",
+       g_gates_forcetool,  sizeof(g_gates_forcetool) / sizeof(g_gates_forcetool[0]) },
+-    { NP_SHAPE_SELECTTOOL, "#AppProperties_Compat_SelectTool",
++    { NP_SHAPE_SELECTTOOL, "`#AppProperties_Compat_SelectTool`",
++      g_gates_selecttool_ui, sizeof(g_gates_selecttool_ui) / sizeof(g_gates_selecttool_ui[0]) },
++    { NP_SHAPE_SELECTTOOL, "\"#AppProperties_Compat_SelectTool\"",
+       g_gates_selecttool, sizeof(g_gates_selecttool) / sizeof(g_gates_selecttool[0]) },
+ };
+ #define NP_SHAPE_COUNT (sizeof(g_shapes) / sizeof(g_shapes[0]))
+ _Static_assert(sizeof(g_gates_forcetool) / sizeof(np_gate_t) <= NP_GATE_MAX, "gate table too long");
+ _Static_assert(sizeof(g_gates_selecttool) / sizeof(np_gate_t) <= NP_GATE_MAX, "gate table too long");
+ 
++_Static_assert(sizeof(g_gates_selecttool_ui) / sizeof(np_gate_t) <= NP_GATE_MAX, "gate table too long");
++
+ static int has_suffix(const char *s, const char *suf) {
+     size_t ls = strlen(s), lf = strlen(suf);
+     return ls >= lf && memcmp(s + ls - lf, suf, lf) == 0;
+@@ -631,32 +732,37 @@ char *np_webpatch_transform(const uint8_t *src, size_t src_len, size_t *out_len,
+     for (size_t f = 0; f < NP_FIX_COUNT; f++) {
+         size_t n = find_matches(s, src_len, g_fixes[f].find, &fix_matches[f]);
+         fix_on[f] = n == (size_t)g_fixes[f].expect && n <= NP_RETAINED_MATCHES;
+-        if ((f == NP_NATIVE_MAC_FILTER_FIX || f == NP_UPDATED_NATIVE_MAC_FILTER_FIX) && fix_on[f]) {
+-            free(native_mac_js);
+-            native_mac_js = np_nativeplatform_javascript();
+-        }
+         if (fix_on[f]) { fix_live++; continue; }
+         if (n)
+             NP_WARN("webpatch: fix %zu expected %d occurrence(s), found %zu; "
+                     "leaving it alone", f, g_fixes[f].expect, n);
+     }
+-    if (!native_mac_js && (fix_on[NP_NATIVE_MAC_FILTER_FIX] || fix_on[NP_UPDATED_NATIVE_MAC_FILTER_FIX])) {
+-        NP_WARN("webpatch: no platform list from appinfo.vdf, the Apple filter stays stock");
+-        fix_live -= fix_on[NP_NATIVE_MAC_FILTER_FIX] + fix_on[NP_UPDATED_NATIVE_MAC_FILTER_FIX];
+-        fix_on[NP_NATIVE_MAC_FILTER_FIX] = fix_on[NP_UPDATED_NATIVE_MAC_FILTER_FIX] = 0;
++    int modern = fix_on[NP_UI_NATIVE_MAC_FILTER_FIX];
++    int library_filter = modern || fix_on[NP_NATIVE_MAC_FILTER_FIX] || fix_on[NP_UPDATED_NATIVE_MAC_FILTER_FIX];
++    if (library_filter) {
++        native_mac_js = np_nativeplatform_javascript();
++        if (!native_mac_js) {
++            NP_WARN("webpatch: no platform list from appinfo.vdf, the Apple filter stays stock");
++            for (size_t f = NP_NATIVE_MAC_FILTER_FIX; f < NP_FIX_COUNT; ++f) {
++                fix_live -= fix_on[f];
++                fix_on[f] = 0;
++            }
++            library_filter = 0;
++        }
+     }
+-    int library_filter = fix_on[NP_NATIVE_MAC_FILTER_FIX] || fix_on[NP_UPDATED_NATIVE_MAC_FILTER_FIX];
++    const np_gate_t *library = modern ? g_library_filters_ui : g_library_filters;
++    size_t library_count = modern ? NP_LIBRARY_FILTER_UI_COUNT : NP_LIBRARY_FILTER_COUNT;
+     int library_on[NP_LIBRARY_FILTER_COUNT] = {0};
+     np_matches_t library_matches[NP_LIBRARY_FILTER_COUNT];
+-    for (size_t g = 0; library_filter && g < NP_LIBRARY_FILTER_COUNT; g++) {
+-        size_t n = find_matches(s, src_len, g_library_filters[g].find, &library_matches[g]);
+-        library_on[g] = n == (size_t)g_library_filters[g].expect && n <= NP_RETAINED_MATCHES;
+-        if (library_on[g] || g == NP_LIBRARY_TOOLBAR || g == NP_LOCALIZED_LIBRARY_TOOLBAR) continue;
++    for (size_t g = 0; library_filter && g < library_count; g++) {
++        size_t n = find_matches(s, src_len, library[g].find, &library_matches[g]);
++        library_on[g] = n == (size_t)library[g].expect && n <= NP_RETAINED_MATCHES;
++        if (library_on[g] || (!modern && (g == NP_LIBRARY_TOOLBAR || g == NP_LOCALIZED_LIBRARY_TOOLBAR))) continue;
+         NP_WARN("webpatch: library anchor %zu expected %d occurrence(s), found %zu; "
+-                "no Windows filter button", g, g_library_filters[g].expect, n);
++                "no Windows filter button", g, library[g].expect, n);
+         library_filter = 0;
+     }
+-    if (library_filter && library_on[NP_LIBRARY_TOOLBAR] == library_on[NP_LOCALIZED_LIBRARY_TOOLBAR]) {
++    if (library_filter && !modern && library_on[NP_LIBRARY_TOOLBAR] == library_on[NP_LOCALIZED_LIBRARY_TOOLBAR]) {
+         NP_WARN("webpatch: %s; no Windows filter button",
+                 library_on[NP_LIBRARY_TOOLBAR] ? "both library toolbar anchors matched"
+                                                : "no library toolbar anchor matched");
+@@ -722,8 +828,8 @@ char *np_webpatch_transform(const uint8_t *src, size_t src_len, size_t *out_len,
+         if (gate_on[g]) append_edits(edits, &count, &shape->gates[g], &gate_matches[g]);
+     for (size_t f = 0; f < NP_FIX_COUNT; ++f)
+         if (fix_on[f]) append_edits(edits, &count, &g_fixes[f], &fix_matches[f]);
+-    for (size_t g = 0; library_filter && g < NP_LIBRARY_FILTER_COUNT; ++g)
+-        if (library_on[g]) append_edits(edits, &count, &g_library_filters[g], &library_matches[g]);
++    for (size_t g = 0; library_filter && g < library_count; ++g)
++        if (library_on[g]) append_edits(edits, &count, &library[g], &library_matches[g]);
+     qsort(edits, count, sizeof(*edits), edit_order);
+     for (size_t i = 0; i < count; ++i) {
+         size_t offset = edits[i].offset;
+diff --git a/dylib/tests/gatecheck.c b/dylib/tests/gatecheck.c
+index 27dacdc..dbe569a 100644
+--- a/dylib/tests/gatecheck.c
++++ b/dylib/tests/gatecheck.c
+@@ -210,6 +210,9 @@ static void selfcheck(void) {
+                           f, g_shapes[sh].name, g);
+     }
+ 
++    for (size_t g = 0; g < NP_LIBRARY_FILTER_UI_COUNT; g++)
++        check_gate("library-ui", g, &g_library_filters_ui[g], g_library_filters_ui, NP_LIBRARY_FILTER_UI_COUNT);
++
+     for (size_t g = 0; g < NP_LIBRARY_FILTER_COUNT; g++) {
+         check_gate("library", g, &g_library_filters[g], g_library_filters, NP_LIBRARY_FILTER_COUNT);
+         for (size_t f = 0; f < NP_FIX_COUNT; f++)
+@@ -516,7 +519,29 @@ static void check_older_filter(const char *out_path) {
+     free(out);
+ }
+ 
++// Transform a full module without running it or printing its contents.
++static int transform_module(const char *input, const char *output) {
++    size_t len = 0, out_len = 0, again_len = 0;
++    uint8_t *src = slurp(input, &len);
++    if (!src) return 1;
++    g_platform_js = g_test_lists;
++    np_webpatch_set_fallback_tool("gluon-proton");
++    const char *shape = NULL;
++    char *out = np_webpatch_transform(src, len, &out_len, &shape);
++    free(src);
++    if (!out) return 2;
++    int valid = shape && !strcmp(shape, NP_SHAPE_SELECTTOOL);
++    np_log_level = -1;
++    char *again = np_webpatch_transform((const uint8_t *)out, out_len, &again_len, NULL);
++    int ok = valid && !again && write_file(output, out, out_len);
++    free(again);
++    free(out);
++    return ok ? 0 : 1;
++}
++
+ int main(int argc, char **argv) {
++    if (argc == 4 && !strcmp(argv[1], "--module"))
++        return transform_module(argv[2], argv[3]);
+     if (argc == 4 && strcmp(argv[1], "--extract") == 0)
+         return extract(argv[2], argv[3]);
+     if (argc == 4 && strcmp(argv[1], "--extract-library") == 0)
+diff --git a/dylib/tests/webpatch-fixtures/gates.selecttool-rebuilt.js b/dylib/tests/webpatch-fixtures/gates.selecttool-rebuilt.js
+index ecd04f8..0e8941f 100644
+--- a/dylib/tests/webpatch-fixtures/gates.selecttool-rebuilt.js
++++ b/dylib/tests/webpatch-fixtures/gates.selecttool-rebuilt.js
+@@ -1,2 +1,2 @@
+-#AppProperties_Compat_SelectTool
++"#AppProperties_Compat_SelectTool"
+ tle:(0,d.we)("#AppProperties_ShortcutPage"),route:G.BV.AppProperties.Shortcut(),link:G.BV.AppProperties.Shortcut(Ur),content:(0,e.jsx)(Ji,{appId:Xr.unAppID})}),(0,y.CI)()&&Nr.push({title:(0,d.we)("#AppProperties_CompatibilityPage"),route:G.BV.AppProperties.Compatibility(),link:G.BV.AppProperties.Compatibility(Ur),content:(0,e.jsx)(pe,{details:Xr})}),Nr.push({title:(0,d.we)("#AppProperties
+diff --git a/dylib/tests/webpatch-fixtures/gates.selecttool.js b/dylib/tests/webpatch-fixtures/gates.selecttool.js
+index b8643d5..eb7d5f2 100644
+--- a/dylib/tests/webpatch-fixtures/gates.selecttool.js
++++ b/dylib/tests/webpatch-fixtures/gates.selecttool.js
+@@ -1,2 +1,2 @@
+-#AppProperties_Compat_SelectTool
++"#AppProperties_Compat_SelectTool"
+ tle:(0,d.we)("#AppProperties_ShortcutPage"),route:G.BV.AppProperties.Shortcut(),link:G.BV.AppProperties.Shortcut(Ur),content:(0,e.jsx)(Ji,{appId:Xr.unAppID})}),(0,y.CI)()&&Nr.push({title:(0,d.we)("#AppProperties_CompatibilityPage"),route:G.BV.AppProperties.Compatibility(),link:G.BV.AppProperties.Compatibility(Ur),content:(0,e.jsx)(pe,{details:Xr})}),Nr.push({title:(0,d.we)("#AppProperties
