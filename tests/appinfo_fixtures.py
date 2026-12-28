@@ -2,7 +2,7 @@
 import struct
 
 
-def shard_bytes(entries, *, wrapped=True):
+def shard_bytes(entries, *, wrapped=True, change=1):
     names = {}
 
     def section(values):
@@ -20,7 +20,7 @@ def shard_bytes(entries, *, wrapped=True):
     index, data = bytearray(), bytearray()
     for appid, values in entries.items():
         body = bytes(20) + section({'appinfo': values} if wrapped else values)
-        index += struct.pack('<4I', appid, len(data), len(body), 64) + bytes(64)
+        index += struct.pack('<4I', appid, len(data), len(body), 64) + struct.pack('<I', change) + bytes(60)
         data += body
     table = b''.join(name.encode() + b'\0' for name in names)
     header = struct.pack('<9IQ', 0x0756442A, 1, 0, 256, len(entries), len(index),

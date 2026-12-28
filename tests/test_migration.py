@@ -75,27 +75,16 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual(member.read_bytes(), problem)
         self.assertFalse(self.cache.exists())
 
-    def test_shards_distinguish_a_new_mac_port_from_carried_over_edits(self):
-        state = json.loads(self.state.read_text())
-        state['123']['original'].update({'depots/1/config/oslist': 'windows',
-                                         'depots/9/config/oslist': 'windows',
-                                         'config/launch/0/config/oslist': 'windows'})
-        self.state.write_text(json.dumps(state))
+    def test_newer_shard_record_with_a_real_mac_port_does_not_block_upgrade(self):
         self.cache.unlink()
         directory = self.cache.with_suffix('')
         directory.mkdir()
-
-        def write(windows):
-            # Depot 9 has since been removed from the game.
-            (directory / 'appinfo_7b.vdf').write_bytes(shard_bytes({123: {
-                'common': {'oslist': 'windows,macos', 'osextended': 'macos64'},
-                'depots': {'1': {'config': {'oslist': windows}}, '2': {'config': {'oslist': 'macos'}}},
-                'config': {'launch': {'0': {'config': {'oslist': windows}}}}}}))
-
-        write('windows')
+        member = directory / 'appinfo_7b.vdf'
+        # The same platform values are Valve's own once the change number moves on.
+        member.write_bytes(shard_bytes({123: self.enabled}, change=2))
         migration.migrate()
-        write('windows,macos')
-        with self.assertRaisesRegex(migration.MigrationError, 'possible legacy edits'):
+        member.write_bytes(shard_bytes({123: self.enabled}, change=1))
+        with self.assertRaisesRegex(migration.MigrationError, 'legacy edits remain'):
             migration.migrate()
 
     def test_user_changes_block_restore_without_overwriting(self):

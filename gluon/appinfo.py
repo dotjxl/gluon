@@ -69,12 +69,14 @@ class AppInfoShards:
                 raise vdf.VDFError("truncated appinfo shard index")
             appid, offset, length, extra = struct.unpack_from("<4I", data, pos)
             pos += 16 + extra
-            if (not appid or appid in self._records or pos > strings_at
+            # Real clients store 64 extra bytes, starting with the app's change number.
+            if (not appid or appid in self._records or extra < 4 or pos > strings_at
                     or length <= 20 or offset + length > size):
                 raise vdf.VDFError("invalid or duplicate appinfo shard entry")
             # Skip the record's binary digest. Parse only the games requested.
             blob = contents[start + offset + 20:start + offset + length]
-            self._records[appid] = (strings, blob)
+            change, = struct.unpack_from("<I", data, pos - extra)
+            self._records[appid] = (strings, blob, change)
         if pos != strings_at:
             raise vdf.VDFError("incomplete appinfo shard index")
 
@@ -82,9 +84,13 @@ class AppInfoShards:
         record = self._records.get(appid)
         if record is None:
             return None
-        strings, blob = record
+        strings, blob, _ = record
         root = vdf.binary_load(io.BytesIO(blob), strings)
         return root.get("appinfo", root)
+
+    def change_number(self, appid: int) -> Optional[int]:
+        record = self._records.get(appid)
+        return None if record is None else record[2]
 
 
 class AppEntry:

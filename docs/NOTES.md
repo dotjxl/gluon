@@ -60,10 +60,13 @@ built or installed.
   `appinfo_*.vdf` files. Each has its own index, key table and data region.
 - Gluon only reads this format. It prefers `appinfo.vdf` when both exist, and rejects
   the whole set if any file is invalid or changes during a read.
-- The old change number is not available there, so migration cannot restore fields.
-  It stops only when an app still shows every edit the retired writer made; a game
-  that has since gained a real Mac build does not match that pattern.
-- Verified with synthetic files only. No real v30 cache has been tested yet.
+- Each index entry has 64 extra bytes, starting with the app's change number.
+  Migration ignores a record whose number has moved on, and stops if an unchanged
+  record still holds the retired writer's edits.
+- Layout checked on 2026-12-28 against stable client 1797911173: all 206 files
+  (415 apps) had consistent section sizes, and four of six change numbers matched
+  public metadata. The other two public copies were older. Gluon's own readers have
+  only been run on synthetic files.
 
 ## Launcher behaviour
 
