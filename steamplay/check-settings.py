@@ -304,13 +304,15 @@ with tempfile.TemporaryDirectory() as temporary:
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-#define COMPAT_TOOL_NAME_OFF 0
 #define COMPAT_PLATFORM_WINDOWS 1
 #define COMPAT_PLATFORM_MACOS 2
 #define NP_COMPAT_TOOL_NONE "gluon.none"
 #define NP_ERR(...) ((void)0)
 #define NP_DBG(...) ((void)0)
 static struct tool { const char *name; } primary={"gluon-proton"}, recovery={"gluon"}, other={"other-tool"};
+static const char *np_compat_tool_name(const void *tool) {
+    return tool ? ((const struct tool *)tool)->name : NULL;
+}
 static void *orig_FindToolForTargetApp, *original_tool;
 static const char *mapping;
 static unsigned platforms, cloud_checks;
