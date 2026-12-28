@@ -19,6 +19,8 @@ if sys.platform != 'darwin' or (args.source is None and os.environ.get('GITHUB_A
 source = args.source.resolve() if args.source else root / 'build/notproton'
 sys.path.insert(0, str(root))
 from gluon import vdf
+sys.path.insert(0, str(root / 'tests'))
+from appinfo_fixtures import shard_bytes
 
 def app_cache(entries):
     out = bytearray(struct.pack('<II', 0x07564428, 1))
@@ -147,6 +149,30 @@ with tempfile.TemporaryDirectory() as temporary:
     assert lists['mac32'] == '1,2,8,18,21,22,30', output
     assert lists['windows_launch_only'] == '34,39', output
     assert lists['mac32_only'] == '43,48', output
+    # A folder can have different key tables and cross-shard shared depots.
+    folder = cache.with_suffix('')
+    folder.mkdir()
+    first, second = folder/'appinfo_00.vdf', folder/'appinfo_01.vdf'
+    inherited = windows_launch_only()
+    inherited['depots']['100'] = {'depotfromapp': '999'}
+    first.write_bytes(shard_bytes({1: entries[1], 34: inherited}))
+    other = app(arch='64')
+    other['common']['name'] = 'Second shard'
+    shared = {'depots': {'100': {'config': {'oslist': 'windows'}}}}
+    good = shard_bytes({3: other, 43: entries[43], 999: shared}, wrapped=False)
+    second.write_bytes(good)
+    args = [str(source/'out/appinfo'), str(folder)]
+    result = subprocess.check_output([*args, '--platforms'], text=True, env=helper_env)
+    split = dict(line.split('=', 1) for line in result.splitlines())
+    assert split['mac32'] == '1' and split['windows_launch_only'] == '34' and split['mac32_only'] == '43', result
+    assert 'name=Second shard' in subprocess.check_output([*args, '3'], text=True, env=helper_env)
+    for broken in (good[:-1], shard_bytes({1: other}), good[:48] + b'\xff' * 4 + good[52:]):
+        second.write_bytes(broken)
+        run = subprocess.run([*args, '--platforms'], capture_output=True, env=helper_env)
+        assert run.returncode == 1 and not run.stdout, 'invalid shard produced a partial catalogue'
+    first.unlink()
+    second.unlink()
+    folder.rmdir()
     # A native64 executable vetoes metadata32 too, including universal binaries.
     entries[9]['config']['launch']['1']['config']['osarch'] = '32'
     entries[10]['config']['launch']['1']['config']['osarch'] = '32'

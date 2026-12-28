@@ -1,0 +1,334 @@
+Adapt read-only v30 appinfo support from NotProton cfad0baaabd8cc447cc6362009c29e7013015e72 (GPL-3.0) to the Gluon platform catalogue.
+
+diff --git a/dylib/feats/nativeplatform.c b/dylib/feats/nativeplatform.c
+index 7fdc5e0..b767be7 100644
+--- a/dylib/feats/nativeplatform.c
++++ b/dylib/feats/nativeplatform.c
+@@ -5,6 +5,7 @@
+ 
+ #include <crt_externs.h>
+ #include <errno.h>
++#include <dirent.h>
+ #include <fcntl.h>
+ #include <limits.h>
+ #include <poll.h>
+@@ -67,14 +68,19 @@ static void appinfo_path(char *path, size_t cap) {
+         if (home) snprintf(path, cap, "%s/Library/Application Support/Steam/appcache/appinfo.vdf", home);
+         else if (cap) path[0] = 0;
+     }
++    // Use the same file-first policy as Cloud, including during upgrades.
++    struct stat st;
++    size_t len = strlen(path);
++    if (len >= 4 && !strcmp(path + len - 4, ".vdf") &&
++        lstat(path, &st) && errno == ENOENT)
++        path[len - 4] = 0;
+ }
+ 
+-static char *run_helper(void) {
++static char *run_helper(const char *vdf) {
+     const char *home = np_home_dir();
+     if (!home) return NULL;
+-    char tool[PATH_MAX], vdf[PATH_MAX];
++    char tool[PATH_MAX];
+     np_support_path(tool, sizeof(tool), home, "appinfo");
+-    appinfo_path(vdf, sizeof vdf);
+ 
+     int fds[2];
+     if (pipe(fds) != 0) return NULL;
+@@ -103,7 +109,7 @@ static char *run_helper(void) {
+     posix_spawnattr_setsigmask(&attr, &none);
+     posix_spawnattr_setsigdefault(&attr, &all);
+     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT);
+-    char *argv[] = { tool, vdf, "--platforms", NULL };
++    char *argv[] = { tool, (char *)vdf, "--platforms", NULL };
+     pid_t pid;
+     long long deadline = now_ms() + HELPER_TIMEOUT_MS;
+     int rc = posix_spawn(&pid, tool, &actions, &attr, argv, *_NSGetEnviron());
+@@ -172,15 +178,66 @@ static int same_stamp(const struct stat *a, const struct stat *b) {
+         a->st_ctimespec.tv_sec == b->st_ctimespec.tv_sec && a->st_ctimespec.tv_nsec == b->st_ctimespec.tv_nsec;
+ }
+ 
++// A directory mtime detects renames, but not in-place changes to its shards.
++// Compare the complete set of member stamps across the helper's read.
++typedef struct {
++    char name[NAME_MAX + 1];
++    struct stat stamp;
++} shard_stamp;
++
++static int shard_filter(const struct dirent *entry) {
++    const char *name = entry->d_name;
++    size_t n = strlen(name);
++    return n >= 12 && !strncmp(name, "appinfo_", 8) && !strcmp(name + n - 4, ".vdf");
++}
++
++static shard_stamp *read_shards(const char *path, int *count) {
++    struct dirent **names = NULL;
++    int n = scandir(path, &names, shard_filter, alphasort);
++    if (n < 0) return NULL;
++    shard_stamp *items = n ? calloc((size_t)n, sizeof(*items)) : NULL;
++    for (int i = 0; i < n; i++) {
++        if (items) {
++            char file[PATH_MAX];
++            int len = snprintf(file, sizeof file, "%s/%s", path, names[i]->d_name);
++            if (len < 0 || (size_t)len >= sizeof file || lstat(file, &items[i].stamp) ||
++                !S_ISREG(items[i].stamp.st_mode)) {
++                free(items);
++                items = NULL;
++            } else strlcpy(items[i].name, names[i]->d_name, sizeof items[i].name);
++        }
++        free(names[i]);
++    }
++    free(names);
++    *count = n;
++    return items;
++}
++
++static int same_shards(const shard_stamp *a, int n, const shard_stamp *b, int m) {
++    if (!a || !b || n != m) return 0;
++    for (int i = 0; i < n; i++)
++        if (strcmp(a[i].name, b[i].name) || !same_stamp(&a[i].stamp, &b[i].stamp)) return 0;
++    return 1;
++}
++
+ char *np_nativeplatform_javascript(void) {
+     char path[PATH_MAX]; struct stat before = {0}, after = {0};
+-    appinfo_path(path, sizeof path);
+     char *out = NULL;
+     long long retry_by = now_ms() + 750;
+     for (int attempt = 0; attempt < 3; attempt++) {
+-        if (stat(path, &before) == 0 && S_ISREG(before.st_mode)) {
+-            out = run_helper();
+-            if (out && stat(path, &after) == 0 && same_stamp(&before, &after)) break;
++        appinfo_path(path, sizeof path);
++        if (lstat(path, &before) == 0 && (S_ISREG(before.st_mode) || S_ISDIR(before.st_mode))) {
++            int folder = S_ISDIR(before.st_mode), n = 0, m = 0;
++            shard_stamp *first = folder ? read_shards(path, &n) : NULL;
++            if (!folder || first) out = run_helper(path);
++            char current[PATH_MAX];
++            appinfo_path(current, sizeof current);
++            shard_stamp *last = folder && out ? read_shards(path, &m) : NULL;
++            int valid = out && !strcmp(path, current) && !lstat(path, &after) &&
++                        same_stamp(&before, &after) && (!folder || same_shards(first, n, last, m));
++            free(first);
++            free(last);
++            if (valid) break;
+             free(out);
+             out = NULL;
+         }
+diff --git a/dylib/tests/nativeplatformcheck.c b/dylib/tests/nativeplatformcheck.c
+index 3c576c4..da86180 100644
+--- a/dylib/tests/nativeplatformcheck.c
++++ b/dylib/tests/nativeplatformcheck.c
+@@ -80,8 +80,20 @@ int main(void) {
+            "printf 'mac=1\\nwindows=2\\n'; exec 1>&-; exec /bin/sleep 3", NULL);
+     expect("a helper that stalls without output", "exec /bin/sleep 3", NULL);
+ 
+-    helper(NULL);
+     unlink(cache);
++    snprintf(cache, sizeof cache, "%s/Steam/appcache/appinfo", home);
++    mkdir(cache, 0755);
++    char member[PATH_MAX];
++    snprintf(member, sizeof member, "%s/Steam/appcache/appinfo/appinfo_00.vdf", home);
++    input = fopen(member, "w");
++    if (!input) return 1;
++    fclose(input);
++    expect("v30 shard directory", "[ -f \"$1/appinfo_00.vdf\" ] || exit 2\nprintf 'mac=1\\nwindows=2\\nmac32=\\nwindows_launch_only=\\nmac32_fallback=\\nmac32_only=\\n'",
++           "window.__NOTPROTON_NATIVE_PLATFORM__={mac:new Set([1]),windows:new Set([2]),mac32:new Set([]),windowsLaunchOnly:new Set([]),mac32Only:new Set([])};\n");
++    expect("shard rewritten while indexing", "echo changed >> \"$1/appinfo_00.vdf\"\nprintf 'mac=1\\nwindows=2\\nmac32=\\nwindows_launch_only=\\nmac32_fallback=\\nmac32_only=\\n'", NULL);
++    helper(NULL);
++    unlink(member);
++    rmdir(cache);
+     rmdir(appcache);
+     rmdir(steam);
+     rmdir(dir);
+diff --git a/helpers/appinfo.swift b/helpers/appinfo.swift
+index d7d589f..129017f 100644
+--- a/helpers/appinfo.swift
++++ b/helpers/appinfo.swift
+@@ -1,5 +1,5 @@
+-// Reads Steam's appinfo.vdf cache and prints key=value metadata for one app on
+-// stdout. Usage: appinfo <appinfo.vdf> <appid>.
++// Reads Steam's appinfo.vdf or appinfo shard folder and prints key=value metadata for one app on
++// stdout. Usage: appinfo <appinfo.vdf|appinfo folder> <appid>.
+ // With --platforms it prints mac=, windows=, mac32= and windows_launch_only= lists.
+ //
+ // common/icon is a 32x32 thumbnail. common/clienticon is the real multi-res
+@@ -14,17 +14,12 @@ import Darwin
+ let args = CommandLine.arguments
+ let platforms = args.count == 3 && args[2] == "--platforms"
+ guard args.count == 3, platforms || UInt32(args[2]) != nil else {
+-    fputs("usage: appinfo <appinfo.vdf> <appid>|--platforms\n", stderr)
++    fputs("usage: appinfo <appinfo.vdf|appinfo folder> <appid>|--platforms\n", stderr)
+     exit(2)
+ }
+ 
+-guard let file = FileManager.default.contents(atPath: args[1]) else {
+-    fputs("appinfo: cannot read \(args[1])\n", stderr)
+-    exit(1)
+-}
+-let bytes = [UInt8](file)
+-
+ enum VDFError: Error {
++    case invalidShard
+     case truncated
+     case unknownType(UInt8)
+     case unknownMagic(UInt32)
+@@ -109,6 +104,7 @@ func readStringTable(_ b: [UInt8], at offset: Int) throws -> [String] {
+     var c = Cursor(b: b, p: offset)
+     let count = try c.u32()
+     var out: [String] = []
++    guard Int(count) <= b.count - c.p else { throw VDFError.truncated }
+     out.reserveCapacity(Int(count))
+     for _ in 0..<count { out.append(try c.cstring()) }
+     return out
+@@ -195,14 +191,91 @@ func forEachApp(_ b: [UInt8], _ visit: (UInt32, () throws -> [String: Value]) th
+     return false
+ }
+ 
+-func findApp(_ b: [UInt8], _ appID: UInt32) throws -> [String: Value]? {
+-    var found: [String: Value]?
+-    _ = try forEachApp(b) { id, keys in
+-        guard id == appID else { return true }
+-        found = try keys()
+-        return false
++// v30 puts an index, a local key table and a data region in each file.
++// Keep one lookup per app so shared depots don't rescan every shard.
++struct AppCache {
++    typealias Keys = () throws -> [String: Value]
++    let single: [UInt8]?
++    var order: [UInt32] = []
++    var records: [UInt32: Keys] = [:]
++
++    init(_ path: String) throws {
++        let fm = FileManager.default
++        var directory: ObjCBool = false
++        guard fm.fileExists(atPath: path, isDirectory: &directory) else { throw VDFError.truncated }
++        let url = URL(fileURLWithPath: path)
++        if !directory.boolValue {
++            single = [UInt8](try Data(contentsOf: url))
++            return
++        }
++        single = nil
++        let files = try fm.contentsOfDirectory(atPath: path).filter {
++            $0.hasPrefix("appinfo_") && $0.hasSuffix(".vdf")
++        }.sorted()
++        guard !files.isEmpty else { throw VDFError.invalidShard }
++        for name in files {
++            let file = url.appendingPathComponent(name)
++            let attributes = try fm.attributesOfItem(atPath: file.path)
++            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw VDFError.invalidShard }
++            try addShard([UInt8](Data(contentsOf: file)))
++        }
++    }
++
++    mutating func addShard(_ b: [UInt8]) throws {
++        var head = Cursor(b: b, p: 0)
++        guard try head.u32() == 0x0756_442A else { throw VDFError.invalidShard }
++        try head.skip(12)
++        let count = Int(try head.u32())
++        let indexSize = Int(try head.u32())
++        let keyCount = Int(try head.u32())
++        let stringsSize = Int(try head.u32())
++        let dataSize = Int(try head.u32())
++        let indexStart = 44, stringsStart = indexStart + indexSize
++        let dataStart = stringsStart + stringsSize
++        guard dataStart + dataSize == b.count, count <= indexSize / 16,
++              keyCount <= stringsSize else { throw VDFError.invalidShard }
++        var strings = Cursor(b: b, p: stringsStart, end: dataStart)
++        var keys: [String] = []
++        for _ in 0..<keyCount { keys.append(try strings.cstring()) }
++        let table = keys
++        var record = Cursor(b: b, p: indexStart, end: stringsStart)
++        for _ in 0..<count {
++            let id = try record.u32()
++            let offset = Int(try record.u32())
++            let size = Int(try record.u32())
++            let extra = Int(try record.u32())
++            try record.skip(extra)
++            guard id != 0, records[id] == nil, size > 20, offset + size <= dataSize
++                else { throw VDFError.invalidShard }
++            order.append(id)
++            records[id] = {
++                var kv = Cursor(b: b, p: dataStart + offset + 20, end: dataStart + offset + size)
++                let root = try readSection(&kv, table)
++                if case .section(let inner)? = root["appinfo"] { return inner }
++                return root
++            }
++        }
++        guard record.p == stringsStart else { throw VDFError.invalidShard }
++    }
++
++    func visit(_ body: (UInt32, Keys) throws -> Bool) throws -> Bool {
++        if let single = single { return try forEachApp(single, body) }
++        for id in order {
++            if try !body(id, records[id]!) { break }
++        }
++        return true
++    }
++
++    func find(_ appID: UInt32) throws -> [String: Value]? {
++        if single == nil { return try records[appID]?() }
++        var found: [String: Value]?
++        _ = try visit { id, keys in
++            guard id == appID else { return true }
++            found = try keys()
++            return false
++        }
++        return found
+     }
+-    return found
+ }
+ 
+ // Missing macos64 metadata is not evidence of a 32-bit executable. Some old
+@@ -526,6 +599,8 @@ struct MacBranchFingerprint {
+ }
+ 
+ final class MacDepotVersions {
++    let cache: AppCache
++    init(_ cache: AppCache) { self.cache = cache }
+     private var references: [UInt32: [String: Value]] = [:]
+     // Shared depots can inherit their manifests and platform config from another
+     // cached app. Refuse unresolvable references rather than inventing a version.
+@@ -533,7 +608,7 @@ final class MacDepotVersions {
+         guard let appid = UInt32(text(depot["depotfromapp"])), appid != 0 else { return depot }
+         let identity = "\(appid):\(id)"
+         guard !seen.contains(identity), seen.count < 16 else { return nil }
+-        if references[appid] == nil { references[appid] = (try? findApp(bytes, appid)) ?? [:] }
++        if references[appid] == nil { references[appid] = (try? cache.find(appid)) ?? [:] }
+         guard let inheritedValue = section(references[appid]?["depots"])[id] else { return nil }
+         guard let inherited = resolved(section(inheritedValue), id, seen.union([identity])) else { return nil }
+         var result = inherited
+@@ -734,14 +809,14 @@ func isMac32(_ app: [String: Value], _ id: UInt32, _ libraries: [URL], _ evidenc
+ 
+ // Steam treats an app without an oslist as Windows only.
+ // oslist can still say macos for a 32-bit build that no longer runs.
+-func printPlatforms(_ b: [UInt8]) throws {
++func printPlatforms(_ cache: AppCache) throws {
+     var mac: [UInt32] = []
+     var windows: [UInt32] = []
+     var mac32: [UInt32] = [], legacyFallbacks: [UInt32] = [], windowsLaunchOnly: [UInt32] = []
+     var macOnly32: [UInt32] = []
+-    let evidence = Mac32Evidence(), depots = MacDepotVersions()
++    let evidence = Mac32Evidence(), depots = MacDepotVersions(cache)
+     let libraries = steamLibraries(URL(fileURLWithPath: args[1]).deletingLastPathComponent().deletingLastPathComponent())
+-    let complete = try forEachApp(b) { id, keys in
++    let complete = try cache.visit { id, keys in
+         let app = try keys()
+         guard case .section(let common)? = app["common"] else { return true }
+         var legacyFallback = false, legacyMacOnly = false
+@@ -770,12 +845,13 @@ func printPlatforms(_ b: [UInt8]) throws {
+ }
+ 
+ do {
++    let cache = try AppCache(args[1])
+     if platforms {
+-        try printPlatforms(bytes)
++        try printPlatforms(cache)
+         exit(0)
+     }
+     let wantAppID = UInt32(args[2])!
+-    guard let app = try findApp(bytes, wantAppID) else {
++    guard let app = try cache.find(wantAppID) else {
+         fputs("appinfo: no entry for appid \(wantAppID)\n", stderr)
+         exit(1)
+     }

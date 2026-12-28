@@ -7,6 +7,7 @@ Conflicting prefixes and links outside the profile require manual reconciliation
 from __future__ import annotations
 
 import argparse
+from contextvars import ContextVar
 from datetime import datetime
 from time import sleep
 import hashlib
@@ -33,7 +34,7 @@ INDEX = 'cloud-index.json'
 MIGRATION = '.gluon-cloud-migration.json'
 RULES = '.gluon-cloud-rules.json'
 _metadata_cache = None
-_metadata_stamp = None
+_index_snapshot = ContextVar('index_snapshot', default=None)
 
 
 class CloudError(RuntimeError):
@@ -48,30 +49,61 @@ class MetadataBusy(CloudError):
     pass
 
 
-def _app_data(appid):
-    """Reuse a complete appinfo snapshot and retry a concurrent Steam rewrite."""
-    global _metadata_cache, _metadata_stamp
+def _metadata_watch():
+    """Match the platform helper's file-first selection and watch cache transitions."""
     path = Path(steam.APPINFO)
+    watch = {str(path): _stamp(path)}
+    if watch[str(path)] != '-':
+        return watch
+    directory = path.with_suffix('')
+    watch[str(directory)] = _stamp(directory)
+    if watch[str(directory)] != '-':
+        if directory.is_symlink() or not directory.is_dir():
+            raise MetadataBusy('Invalid Steam appinfo folder')
+        for shard in sorted(directory.glob('appinfo_*.vdf')):
+            if shard.is_symlink() or not shard.is_file():
+                raise MetadataBusy('Invalid Steam appinfo shard')
+            watch[str(shard)] = _stamp(shard)
+    return watch
+
+
+def _metadata_snapshot():
+    """Read all indexes once and retry if Steam changes any part mid-read."""
+    global _metadata_cache
+    path = Path(steam.APPINFO)
+    directory = path.with_suffix('')
     for delay in (0, 0.04, 0.12):
         if delay:
             sleep(delay)
-        stamp = (str(path), _stamp(path))
         try:
-            cache = _metadata_cache if stamp == _metadata_stamp else appinfo.AppInfoFile(str(path))
-            entry = cache.get(int(appid)) if cache else None
-            data = entry.kv.get('appinfo') if entry else None
-            if data is not None and not isinstance(data, dict):
-                raise ValueError('Invalid application metadata')
-        except FileNotFoundError:
-            if stamp[1] == '-' and (_metadata_stamp is None or _metadata_stamp[0] != str(path)):
-                return None
+            watch = _metadata_watch()
+            if _metadata_cache is not None and _metadata_cache[0] == watch:
+                return _metadata_cache
+            if watch[str(path)] != '-':
+                cache = appinfo.AppInfoFile(str(path))
+            elif watch[str(directory)] != '-':
+                cache = appinfo.AppInfoShards([Path(name) for name in watch if Path(name).parent == directory])
+            elif _metadata_cache and str(path) in _metadata_cache[0]:
+                continue  # A previously loaded catalogue disappeared mid-update.
+            else:
+                return watch, None
+            if watch == _metadata_watch():
+                _metadata_cache = (watch, cache)
+                return _metadata_cache
+        except (FileNotFoundError, ValueError, struct.error, IndexError, KeyError):
             continue
-        except (ValueError, struct.error, IndexError, KeyError):
-            continue
-        if _stamp(path) == stamp[1]:
-            _metadata_cache, _metadata_stamp = cache, stamp
-            return data
     raise MetadataBusy('Steam is updating its Cloud metadata. Gluon will retry automatically.')
+
+
+def _app_data(appid):
+    _, cache = _index_snapshot.get() or _metadata_snapshot()
+    try:
+        data = cache.metadata(int(appid)) if cache else None
+        if data is not None and not isinstance(data, dict):
+            raise ValueError('Invalid application metadata')
+        return data
+    except (ValueError, struct.error, IndexError, KeyError) as error:
+        raise MetadataBusy('Steam Cloud metadata is incomplete.') from error
 
 
 def _rules(appid):
@@ -542,13 +574,25 @@ def index():
 
 
 def _build_index():
+    # Avoid re-statting every shard for every game. Verify the full set again
+    # before publishing any decisions to the native Cloud guard.
+    snapshot = _metadata_snapshot()
+    token = _index_snapshot.set(snapshot)
+    try:
+        return _index_from_snapshot(snapshot[0])
+    finally:
+        _index_snapshot.reset(token)
+
+
+def _index_from_snapshot(metadata_watch):
     home = Path(steam.GLUON_HOME)
     watch = [Path(steam.STEAM_ROOT) / 'steamapps/libraryfolders.vdf',
-             Path(steam.APPINFO), home / 'compatdata', home / 'runtime/current',
+             home / 'compatdata', home / 'runtime/current',
              home / 'settings.env', home / 'games']
     # Capture before reading metadata/enumerating manifests. A concurrent update
     # must invalidate this catalogue, not stamp a stale decision as current.
     global_stamps = {str(p): _stamp(p) for p in watch}
+    global_stamps.update(metadata_watch)
     libraries = list(dict.fromkeys(Path(p).resolve() for p in steam.library_dirs()))
     apps = {}
     for library in libraries:
@@ -583,7 +627,7 @@ def _build_index():
             # Duplicate installed copies are a conflict, even if one is ready.
             apps[appid] = {'ready': ready and appid not in apps,
                            'watch': stamps}
-    if _stamp(Path(steam.APPINFO)) != global_stamps[str(Path(steam.APPINFO))]:
+    if _metadata_watch() != metadata_watch:
         raise MetadataBusy('Steam updated its Cloud metadata during preparation.')
     data = {'schema': 1, 'apps': apps, 'watch': global_stamps}
     steamplay._write_json(home / 'steamplay' / INDEX, data)

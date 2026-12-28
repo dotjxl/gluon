@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from gluon import cloud, steam, steamplay
+from appinfo_fixtures import shard_bytes
 
 
 class NativeCloudTests(unittest.TestCase):
@@ -93,6 +94,72 @@ class NativeCloudTests(unittest.TestCase):
         with patch.object(cloud, 'sleep'), self.assertRaises(cloud.MetadataBusy):
             cloud.index()
         self.assertEqual(index.read_bytes(), before)
+
+    def test_shards_keep_distinct_key_tables_and_invalidate_cloud_decisions(self):
+        directory = Path(steam.APPINFO).with_suffix('')
+        directory.mkdir(parents=True)
+        first, second = directory / 'appinfo_00.vdf', directory / 'appinfo_01.vdf'
+        first.write_bytes(shard_bytes({1: {'common': {'name': 'Other'}}}))
+        old = shard_bytes({2: {'common': {}}, 123: {'ufs': {'quota': 2}}}, wrapped=False)
+        second.write_bytes(old)
+        self.assertEqual(cloud._rules('123'), {'quota': 2})
+        initial = cloud.index()
+        self.assertTrue(initial['apps']['123']['ready'])
+        for path in (directory, first, second):
+            self.assertEqual(initial['watch'][str(path)], cloud._stamp(path))
+        self.assertEqual(second.read_bytes(), old)
+        second.write_bytes(shard_bytes({123: {'ufs': {'savefiles': {'0': {'root': 'WinMyDocuments'}}}}}))
+        self.assertTrue(cloud.needs_prefix('123'))
+        self.assertFalse(cloud.index()['apps']['123']['ready'])
+        self.assertFalse(self.compat.exists())
+
+    def test_shard_changes_during_index_rebuild_retry_the_snapshot(self):
+        directory = Path(steam.APPINFO).with_suffix('')
+        directory.mkdir(parents=True)
+        shard = directory / 'appinfo_00.vdf'
+        shard.write_bytes(shard_bytes({123: {'ufs': {'quota': 1}}}))
+        classify = cloud.needs_prefix
+        def change(appid):
+            result = classify(appid)
+            if not result and not changed:
+                changed.append(True)
+                shard.write_bytes(shard_bytes({123: {'ufs': {'savefiles': {'0': {'root': 'WinMyDocuments'}}}}}))
+            return result
+        changed = []
+        with patch.object(cloud, 'needs_prefix', side_effect=change):
+            data = cloud.index()
+        self.assertFalse(data['apps']['123']['ready'])
+        self.assertEqual(data['watch'][str(shard)], cloud._stamp(shard))
+
+    def test_partial_or_ambiguous_shards_preserve_last_good_catalogue(self):
+        directory = Path(steam.APPINFO).with_suffix('')
+        directory.mkdir(parents=True)
+        good = shard_bytes({123: {'ufs': {'quota': 1}}})
+        first, second = directory / 'appinfo_00.vdf', directory / 'appinfo_01.vdf'
+        first.write_bytes(good)
+        cloud.index()
+        index = self.home / 'steamplay' / cloud.INDEX
+        before = index.read_bytes()
+        for problem in (good[:-1], good, good[:48] + b'\xff' * 4 + good[52:]):
+            second.write_bytes(problem)
+            with patch.object(cloud, 'sleep'), self.assertRaises(cloud.MetadataBusy):
+                cloud.index()
+            self.assertEqual(index.read_bytes(), before)
+        first.unlink()
+        second.unlink()
+        with patch.object(cloud, 'sleep'), self.assertRaises(cloud.MetadataBusy):
+            cloud.index()
+        self.assertEqual(index.read_bytes(), before)
+
+    def test_shard_directory_appearance_invalidates_missing_cache(self):
+        watch = cloud.index()['watch']
+        directory = Path(steam.APPINFO).with_suffix('')
+        self.assertEqual(watch[str(directory)], '-')
+        directory.mkdir(parents=True)
+        (directory / 'appinfo_09.vdf').write_bytes(shard_bytes({123: {'ufs': {'quota': 1}}}))
+        self.assertEqual(cloud._rules('123'), {'quota': 1})
+        self.rules({'quota': 9})
+        self.assertEqual(cloud._rules('123'), {'quota': 9})
 
     def test_game_install_cloud_does_not_require_prefix_aliases(self):
         self.legacy()

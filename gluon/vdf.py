@@ -186,7 +186,7 @@ def _cstr(f: BinaryIO) -> str:
 
 
 def binary_load(f: BinaryIO, strings: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Read one binary KeyValues object. `strings` is appinfo v29's key table."""
+    """Read a binary KeyValues object with an optional v29 or v30 key table."""
     root: Dict[str, Any] = {}
     stack = [root]
     while True:
@@ -200,7 +200,7 @@ def binary_load(f: BinaryIO, strings: Optional[List[str]] = None) -> Dict[str, A
                 return root
             continue
         if strings is not None:
-            key = strings[struct.unpack("<i", f.read(4))[0]]
+            key = strings[struct.unpack("<I", f.read(4))[0]]
         else:
             key = _cstr(f)
         cur = stack[-1]

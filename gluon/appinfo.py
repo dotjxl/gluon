@@ -1,4 +1,4 @@
-"""Read and rewrite Steam's local app metadata cache (appcache/appinfo.vdf).
+"""Read Steam's app metadata. Only the legacy single-file format is writable.
 
 The cache is what the client consults for an app's supported platforms, depots and
 launch entries. Layout (v27..v29):
@@ -22,12 +22,60 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+from pathlib import Path
 import struct
 from typing import Any, Dict, List, Optional
 
 from . import vdf
 
 MAGICS = vdf.APPINFO_MAGICS
+
+
+class AppInfoShards:
+    """Read-only v30 index. Every shard owns a separate key table and data region."""
+
+    def __init__(self, files: List[Path]):
+        self._records = {}
+        if not files:
+            raise vdf.VDFError("empty appinfo folder")
+        for path in files:
+            self._read(path.read_bytes())
+
+    def _read(self, data: bytes) -> None:
+        if len(data) < 44 or struct.unpack_from("<I", data)[0] != 0x0756442A:
+            raise vdf.VDFError("invalid appinfo shard header")
+        count, index_size, keys, strings_size, size = struct.unpack_from("<5I", data, 16)
+        strings_at = 44 + index_size
+        start = strings_at + strings_size
+        if (start + size != len(data) or count > index_size // 16 or keys > strings_size):
+            raise vdf.VDFError("invalid appinfo shard lengths")
+        table = data[strings_at:start].split(b"\0", keys)
+        if len(table) != keys + 1:
+            raise vdf.VDFError("truncated appinfo shard key table")
+        strings = [key.decode("utf-8", "replace") for key in table[:keys]]
+        pos = 44
+        contents = memoryview(data)
+        for _ in range(count):
+            if pos + 16 > strings_at:
+                raise vdf.VDFError("truncated appinfo shard index")
+            appid, offset, length, extra = struct.unpack_from("<4I", data, pos)
+            pos += 16 + extra
+            if (not appid or appid in self._records or pos > strings_at
+                    or length <= 20 or offset + length > size):
+                raise vdf.VDFError("invalid or duplicate appinfo shard entry")
+            # Skip the record's binary digest. Parse only the games requested.
+            blob = contents[start + offset + 20:start + offset + length]
+            self._records[appid] = (strings, blob)
+        if pos != strings_at:
+            raise vdf.VDFError("incomplete appinfo shard index")
+
+    def metadata(self, appid: int) -> Optional[Dict[str, Any]]:
+        record = self._records.get(appid)
+        if record is None:
+            return None
+        strings, blob = record
+        root = vdf.binary_load(io.BytesIO(blob), strings)
+        return root.get("appinfo", root)
 
 
 class AppEntry:
@@ -110,6 +158,10 @@ class AppInfoFile:
 
     def get(self, appid: int) -> Optional[AppEntry]:
         return next((entry for entry in self.entries if entry.appid == appid), None)
+
+    def metadata(self, appid: int) -> Optional[Dict[str, Any]]:
+        entry = self.get(appid)
+        return entry.kv.get("appinfo") if entry else None
 
     def _key(self, key: str) -> bytes:
         if self.strings is None:
