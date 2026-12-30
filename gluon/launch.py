@@ -8,6 +8,13 @@ import sys
 import time
 
 
+def notch_bar(home):
+    """A game's own GLUON_NOTCH_BAR wins over the switch in Steam Settings."""
+    from . import preload
+    choice = os.environ.get('GLUON_NOTCH_BAR', '')
+    return choice == '1' if choice in ('0', '1') else preload.preference(Path(home), 'notch-bar')
+
+
 def prepare(args):
     started = time.perf_counter()
     if args.game_session and args.kind == 'wine':
@@ -46,8 +53,11 @@ def prepare(args):
             try:
                 root = os.environ.get('STEAM_ROOT', str(Path.home() / 'Library/Application Support/Steam'))
                 name = appbundle.game_name(args.steamapps, args.appid, args.fallback_name)
+                below_notch = notch_bar(args.home)
                 bundle = str(appbundle.prepare(args.home, args.appid, name, str(loader), str(ntdll),
-                                              appbundle.steam_icon(root, args.appid)))
+                                              appbundle.steam_icon(root, args.appid), below_notch))
+                if below_notch:
+                    print('gluon: keeping the game below the notch', file=sys.stderr)
             except (OSError, ValueError) as error:
                 print('gluon: app bundle unavailable: %s' % error, file=sys.stderr)
     # Fixed keys, literal values: the shell never evaluates helper output as code.

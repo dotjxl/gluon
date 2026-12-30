@@ -65,8 +65,8 @@ built or installed.
   record still holds the retired writer's edits.
 - Layout checked on 2026-12-28 against stable client 1797911173: all 206 files
   (415 apps) had consistent section sizes, and four of six change numbers matched
-  public metadata. The other two public copies were older. Gluon's own readers have
-  only been run on synthetic files.
+  public metadata. The other two public copies were older. Gluon's Python reader and
+  native helper then both read that cache without errors.
 
 ## Launcher behaviour
 

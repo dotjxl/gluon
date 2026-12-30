@@ -81,7 +81,7 @@ def bundle_file_name(name: str) -> str:
     return (cleaned[:100].rstrip() or "Steam Game") + ".app"
 
 
-def info_plist(appid: str, name: str, has_icon: bool = False) -> bytes:
+def info_plist(appid: str, name: str, has_icon: bool = False, notch_bar: bool = False) -> bytes:
     identifier = re.sub(r"[^A-Za-z0-9-]", "-", appid) or "game"
     info = {
         "CFBundleDevelopmentRegion": "English",
@@ -102,10 +102,16 @@ def info_plist(appid: str, name: str, has_icon: bool = False) -> bytes:
     if has_icon:
         info['CFBundleIconFile'] = ICON
         info['CFBundleVersion'] = '2'
+    if notch_bar:
+        # macOS scales a game that covers the camera housing to fit below it.
+        # Left out when off, so Finder's own Get Info checkbox keeps working.
+        info['NSPrefersDisplaySafeAreaCompatibilityMode'] = True
+        info['CFBundleVersion'] += '.1'
     return plistlib.dumps(info)
 
 
-def _current(bundle: Path, appid: str, name: str, loader: Path, ntdll: Path, icon_key) -> bool:
+def _current(bundle: Path, appid: str, name: str, loader: Path, ntdll: Path, icon_key,
+             notch_bar: bool) -> bool:
     macos = bundle / "Contents/MacOS"
     try:
         resources = bundle / 'Contents/Resources'
@@ -114,7 +120,7 @@ def _current(bundle: Path, appid: str, name: str, loader: Path, ntdll: Path, ico
         has_icon = record.get('icon') is True
         return (record.get('source') == icon_key
                 and (not has_icon or (resources / ICON).is_file())
-                and (bundle / "Contents/Info.plist").read_bytes() == info_plist(appid, name, has_icon)
+                and (bundle / "Contents/Info.plist").read_bytes() == info_plist(appid, name, has_icon, notch_bar)
                 and os.path.samefile(macos / EXECUTABLE, loader)
                 and os.readlink(macos / "ntdll.so") == str(ntdll)
                 and sorted(p.name for p in macos.iterdir()) == sorted([EXECUTABLE, "ntdll.so"]))
@@ -123,12 +129,12 @@ def _current(bundle: Path, appid: str, name: str, loader: Path, ntdll: Path, ico
 
 
 def _build(stage: Path, appid: str, name: str, loader: Path, ntdll: Path,
-           icon_source: Optional[Path], icon_key) -> None:
+           icon_source: Optional[Path], icon_key, notch_bar: bool) -> None:
     macos = stage / "Contents/MacOS"
     macos.mkdir(parents=True)
     resources = stage / 'Contents/Resources'
     has_icon = _build_icon(icon_source, resources) if icon_source else False
-    (stage / "Contents/Info.plist").write_bytes(info_plist(appid, name, has_icon))
+    (stage / "Contents/Info.plist").write_bytes(info_plist(appid, name, has_icon, notch_bar))
     if icon_source:
         resources.mkdir(parents=True, exist_ok=True)
         (resources / ICON_RECORD).write_text(json.dumps({'source': icon_key, 'icon': has_icon}))
@@ -143,7 +149,7 @@ def _build(stage: Path, appid: str, name: str, loader: Path, ntdll: Path,
 
 
 def prepare(home: str, appid: str, name: str, loader: str, ntdll: str,
-            icon_source: Optional[Path] = None) -> Path:
+            icon_source: Optional[Path] = None, notch_bar: bool = False) -> Path:
     """Create or refresh the game's bundle and return its path."""
     loader_path, ntdll_path = Path(loader), Path(ntdll)
     if not os.access(loader_path, os.X_OK) or not ntdll_path.is_file():
@@ -154,10 +160,11 @@ def prepare(home: str, appid: str, name: str, loader: str, ntdll: str,
     icon_key = _icon_key(icon_source)
     with open(root / ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not _current(bundle, appid, name, loader_path, ntdll_path, icon_key):
+        if not _current(bundle, appid, name, loader_path, ntdll_path, icon_key, notch_bar):
             work = root / (".build-" + uuid.uuid4().hex)
             try:
-                _build(work / bundle.name, appid, name, loader_path, ntdll_path, icon_source, icon_key)
+                _build(work / bundle.name, appid, name, loader_path, ntdll_path, icon_source, icon_key,
+                       notch_bar)
                 if bundle.exists():
                     retired = root / (".old-" + uuid.uuid4().hex)
                     bundle.rename(retired)

@@ -9,7 +9,7 @@ Use an Apple silicon Mac, the macOS Steam client, and Rosetta. The Gluon install
 1. Get a `.pkg` from [Gluon Releases](https://github.com/dotjxl/gluon/releases). For a test build or a checksum, follow [releases and updates](Releases-and-Updates.md).
 2. Quit Steam and any running Wine games. Open the package and follow the prompts. The installer requests administrator authorization to stage files, then configures Steam under your logged-in account.
 3. Reopen Steam. Open a Windows game in the Library and choose **Install** or **Play**. To choose the tool yourself, open **Properties → Compatibility** and select Gluon where Steam offers it.
-4. Open **Steam → Settings → Gluon** to review legacy Mac routing, Wine preload, and automatic updates. [Settings and launch options](Settings-and-Launch-Options.md).
+4. Open **Steam → Settings → Gluon** to review legacy Mac routing, Wine preload, automatic updates, and the notch bar. [Settings and launch options](Settings-and-Launch-Options.md).
 
 The package uses ad-hoc signing for local integration. If macOS or the installer stops the installation, record the exact message. [Troubleshooting a package failure](Troubleshooting.md#the-package-fails).
 

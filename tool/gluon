@@ -18,13 +18,14 @@
 #   GLUON_EXTRA_ARGS  extra arguments appended to the game's command line
 #   GLUON_DRY_RUN     if set, log what would be started and exit 0
 #
-# Session switches (on by default except compatibility-profile mapping):
+# Session switches (on by default except compatibility-profile mapping and the notch bar):
 #   GLUON_APP_BUNDLE         start each game from its own app bundle (focus, name, Game Mode)
 #   GLUON_FOCUS              bring the game to the front when its window appears
 #   GLUON_CAFFEINATE         keep the Mac and display awake during a session
 #   GLUON_OVERLAY            load Steam's overlay into the game
 #   GLUON_STEAM_BRIDGE       let the game reach the Steam client (achievements, overlay)
 #   GLUON_GL_COMPAT_AS_CORE  map OpenGL 3.x compatibility requests to the core profile
+#   GLUON_NOTCH_BAR          keep the game below a MacBook's notch (default: Steam's Gluon settings)
 #   WINEMSYNC                msync for plain Wine runtimes
 # Native AutoCloud is prepared automatically before Steam resolves save paths.
 # The launcher verifies the same prefix view again. No cache edits are used.

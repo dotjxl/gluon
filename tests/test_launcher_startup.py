@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import shlex
 import shutil
 import subprocess
@@ -201,6 +202,27 @@ with open(output, 'w') as out, open(errors, 'w') as err:
         wine_log = (self.home / "logs/wine-123.log").read_text()
         self.assertIn("fixture output from wine", wine_log)
         self.assertEqual(sorted(p.name for p in (self.home / "logs").glob("wine-123-session.*")), [])
+
+    def test_notch_bar_follows_steam_settings_unless_the_game_chooses(self):
+        runtime = self.runtime()
+        self.install_bundle_helpers(runtime)
+        saved = self.home / "steamplay/notch-bar"
+        saved.parent.mkdir(exist_ok=True)
+
+        def below_notch(*arguments):
+            result, _ = self.run_launcher(*arguments, GLUON_RUNTIME=str(runtime))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            plist = self.home / "apps.noindex/123/game.app/Contents/Info.plist"
+            return plistlib.loads(plist.read_bytes()).get("NSPrefersDisplaySafeAreaCompatibilityMode", False)
+
+        self.assertFalse(below_notch(), "the notch bar must be off until it is chosen")
+        saved.write_text("1\n")
+        self.assertTrue(below_notch())
+        self.assertIn("keeping the game below the notch", (self.home / "logs/launch-123.log").read_text())
+        self.assertFalse(below_notch("GLUON_NOTCH_BAR=0"), "a game's launch option must win")
+        saved.write_text("0\n")
+        self.assertFalse(below_notch())
+        self.assertTrue(below_notch("GLUON_NOTCH_BAR=1"))
 
     def test_direct_mode_starts_the_named_bundle_loader_without_open(self):
         runtime = self.runtime()

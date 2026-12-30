@@ -54,6 +54,7 @@ static bool read_preference(const char *name, bool fallback) {
 bool gluon_settings_read_mac32(void) { return read_preference("auto-mac32", true); }
 bool gluon_settings_read_preload(void) { return read_preference("preload-wine", false); }
 bool gluon_settings_read_updates(void) { return read_preference("automatic-updates", false); }
+bool gluon_settings_read_notch(void) { return read_preference("notch-bar", false); }
 
 static unsigned launch_stage(uint32_t appid) {
     char path[PATH_MAX], data[8193];
@@ -161,6 +162,7 @@ int gluon_settings_command(uint32_t appid, const char *name) {
         { GLUON_MAC32_ON, GLUON_MAC32_OFF, "auto-mac32" },
         { GLUON_PRELOAD_ON, GLUON_PRELOAD_OFF, "preload-wine" },
         { GLUON_UPDATES_ON, GLUON_UPDATES_OFF, "automatic-updates" },
+        { GLUON_NOTCH_ON, GLUON_NOTCH_OFF, "notch-bar" },
     };
     const char *file = NULL;
     int enabled = 0, ok = 0;

@@ -15,6 +15,10 @@ int main(int argc, char **argv) {
         assert(!gluon_settings_command(123, GLUON_UPDATES_ON));
         assert(gluon_settings_command(0, GLUON_UPDATES_ON) == 1);
         assert(gluon_settings_read_updates());
+        assert(!gluon_settings_read_notch());
+        assert(!gluon_settings_command(123, GLUON_NOTCH_ON));
+        assert(gluon_settings_command(0, GLUON_NOTCH_ON) == 1);
+        assert(gluon_settings_read_notch());
         assert(!gluon_settings_read_preload());
         assert(!gluon_settings_command(123, GLUON_PRELOAD_ON));
         assert(gluon_settings_command(0, GLUON_PRELOAD_ON) == 1);
@@ -31,6 +35,9 @@ int main(int argc, char **argv) {
         assert(gluon_settings_read_updates()); // Loaded by a fresh process.
         assert(gluon_settings_command(0, GLUON_UPDATES_OFF) == 1);
         assert(!gluon_settings_read_updates());
+        assert(gluon_settings_read_notch());
+        assert(gluon_settings_command(0, GLUON_NOTCH_OFF) == 1);
+        assert(!gluon_settings_read_notch());
         assert(gluon_settings_read_preload());
         assert(gluon_settings_command(0, GLUON_PRELOAD_OFF) == 1);
         assert(!gluon_settings_read_preload());
@@ -41,6 +48,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(argv[1], "read-off")) {
         assert(!gluon_settings_mac32());
         assert(!gluon_settings_read_updates());
+        assert(!gluon_settings_read_notch());
     } else if (!strcmp(argv[1], "launch")) {
         char directory[4096], path[4096];
         assert(snprintf(directory, sizeof directory, "%s/logs", getenv("GLUON_HOME")) > 0);

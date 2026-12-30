@@ -102,14 +102,19 @@ def _recent_game(home):
         return None
 
 
-def enabled(home: Path) -> bool:
+def preference(home: Path, name: str) -> bool:
+    """Read a switch saved by Gluon's page in Steam Settings; off unless it says on."""
     try:
-        path = home / "steamplay/preload-wine"
+        path = home / "steamplay" / name
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as file:
             info = os.fstat(file.fileno())
             return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and file.read(3) == b"1\n"
     except OSError:
         return False
+
+
+def enabled(home: Path) -> bool:
+    return preference(home, "preload-wine")
 
 
 def warm(home: Path) -> None:

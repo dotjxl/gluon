@@ -54,6 +54,18 @@ only, verifies their checksums, and waits for Steam and Wine to quit before
 applying the update. Turning the switch off pauses downloads and installation.
 The updater records its activity in Gluon's `logs/agent.log`.
 
+**Keep games below the notch** is off by default. On a MacBook with a notch, a
+full-screen game normally covers the whole display, so the notch can hide part of
+its interface. With the switch on, Gluon marks each game's app bundle with
+`NSPrefersDisplaySafeAreaCompatibilityMode`. While such a game covers the notch,
+macOS scales the picture to fit below it. The proportions are kept, so expect a
+black bar at the top, narrow black edges at the sides and a slightly softer
+picture. The game still sees the full display size, and nothing changes on a
+display without a notch. The choice lives in `Gluon/steamplay/notch-bar` and
+applies the next time a game starts. `GLUON_NOTCH_BAR=1` or `GLUON_NOTCH_BAR=0`
+overrides it for one game. A game started without its app bundle
+(`GLUON_APP_BUNDLE=0`) or through a Proton-style runtime is not affected.
+
 `steamplay/check-settings.py` runs on GitHub macOS runners or on a prepared fixture checkout. It exercises the
 built appinfo helper with disposable metadata and Mach-O fixtures, production
 preference persistence across process restarts, the actual resolver/Cloud hook

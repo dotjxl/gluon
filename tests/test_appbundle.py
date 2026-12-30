@@ -59,6 +59,26 @@ class AppBundleTests(unittest.TestCase):
         self.assertFalse(marker.exists(), "a new runtime loader did not rebuild the bundle")
         self.assertTrue(os.path.samefile(bundle / "Contents/MacOS/wine", self.loader))
 
+    def test_notch_bar_uses_macos_compatibility_mode_and_follows_the_switch(self):
+        def prepare(notch_bar):
+            bundle = appbundle.prepare(str(self.home), "4705510", "Happy Wheels",
+                                       str(self.loader), str(self.ntdll), notch_bar=notch_bar)
+            return bundle, plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+
+        key = "NSPrefersDisplaySafeAreaCompatibilityMode"
+        _, off = prepare(False)
+        # An explicit false would remove Finder's own checkbox for the game.
+        self.assertNotIn(key, off)
+        bundle, on = prepare(True)
+        self.assertIs(on[key], True)
+        # A new bundle version keeps macOS from reusing the details it cached.
+        self.assertNotEqual(on["CFBundleVersion"], off["CFBundleVersion"])
+        marker = bundle / "Contents/marker"
+        marker.write_text("kept")
+        prepare(True)
+        self.assertTrue(marker.exists(), "an unchanged bundle was rebuilt")
+        self.assertEqual(prepare(False)[1], off)
+
     def test_earlier_script_bundle_and_session_file_are_replaced(self):
         root = self.home / "apps.noindex/4705510"
         old = root / "Happy Wheels.app/Contents/MacOS"

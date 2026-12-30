@@ -43,6 +43,7 @@ Native install helpers retain their original argument strings.
 | `GLUON_OVERLAY` | `1` | Steam-supplied native overlay |
 | `GLUON_STEAM_BRIDGE` | `1` | Existing optional Steam API bridge |
 | `GLUON_CAFFEINATE` | `1` | Keep the display/system awake during a game |
+| `GLUON_NOTCH_BAR` | Steam's Gluon settings | Scale the game to fit below a MacBook's notch |
 | `WINEMSYNC` | `1` | Mach semaphore synchronization for plain Wine |
 | `GLUON_GL_COMPAT_AS_CORE` | `0`, `1` for Primordialis with Gluon's OpenGL patch | Map OpenGL 3.0–4.1 compatibility requests onto Apple's core profile |
 | `WINE_D3D_CONFIG` | Wine's defaults | Set WineD3D options for a game, such as `renderer=gl` or `renderer=vulkan`. |

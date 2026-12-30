@@ -2,6 +2,8 @@
 // a JSX/DOM bridge. This verifies persistence commands and visible failures.
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const context = {SteamClient:{Apps:{SpecifyCompatTool: async (...args) => { context.calls.push(args); if(context.fail)throw Error('save failed');return true; }}},calls:[]};
+const listeners=[];
+context.addEventListener=(type,listener)=>{assert.equal(type,'storage');listeners.push(listener)};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), context);
 const settings = context.__GLUON_SETTINGS__;
@@ -38,6 +40,11 @@ assert.equal(preload.defaultChecked,false);
 const updates=page.children[4].children[0].children[0];
 assert.equal(updates.defaultChecked,false);
 assert.equal(updates.role,'switch');
+const notch=page.children[5].children[0].children[0];
+assert.equal(settings.notchBar,false,'the bootstrap carries the saved notch preference');
+assert.equal(notch.defaultChecked,false);
+assert.equal(notch.role,'switch');
+assert.equal(notch.name,'gluon_notch');
 assert.equal(preload.role,'switch');
 assert.match(settings.macOnlyLabel(jsx,43).children,/32-bit Mac only/);
 assert.equal(settings.macOnlyLabel(jsx,32),null);
@@ -91,6 +98,24 @@ const target={checked:true,disabled:false,closest:()=>({querySelector:()=>status
  await updates.onChange({currentTarget:target});
  assert.equal(nativeCalls[3],'__gluon_settings_updates_off_v1');
  assert.equal(settings.automaticUpdates,false);
+ target.checked=true;
+ await notch.onChange({currentTarget:target});
+ assert.equal(nativeCalls[4],'__gluon_settings_notch_on_v1');
+ assert.equal(settings.notchBar,true);
+ // Another Steam window follows each switch, and only the one that changed.
+ const boxes={};
+ context.document={querySelector:selector=>boxes[selector]??={checked:null}};
+ const changed=(key,newValue)=>listeners.forEach(listener=>listener({key,newValue}));
+ changed('gluon.notch.changed','0:1');
+ assert.equal(settings.notchBar,false);
+ assert.equal(boxes['input[name=gluon_notch]'].checked,false);
+ changed('gluon.updates.changed','1:2');
+ assert.equal(settings.automaticUpdates,true);
+ changed('gluon.preload.changed','0:3');
+ assert.equal(settings.preloadWine,false);
+ changed('unrelated','1:4');changed(null,null);
+ assert.equal(settings.notchBar,false);
+ assert.deepEqual(Object.keys(boxes).sort(),['input[name=gluon_notch]','input[name=gluon_preload]','input[name=gluon_updates]']);
  const timers=new Set();
  context.setTimeout=fn=>{timers.add(fn);return fn};
  context.document={visibilityState:'visible'};

@@ -33,7 +33,8 @@
     "\"Automatically use the Windows version when a game's Mac version is 32-bit. 64-bit Mac games keep their native version.\"})," \
     "J(\"p\",{role:\"status\",\"aria-live\":\"polite\",style:{marginLeft:28},children:globalThis.__GLUON_SETTINGS__.status()})," \
     "globalThis.__GLUON_SETTINGS__.renderOptIn(J,\"preload\",\"preloadWine\",\"Preload Wine\",\"Warm the Windows runtime when Steam opens.\")," \
-    "globalThis.__GLUON_SETTINGS__.renderOptIn(J,\"updates\",\"automaticUpdates\",\"Automatically update Gluon\",\"Check GitHub for stable releases and install them after Steam and Wine quit.\")]});\n" \
+    "globalThis.__GLUON_SETTINGS__.renderOptIn(J,\"updates\",\"automaticUpdates\",\"Automatically update Gluon\",\"Check GitHub for stable releases and install them after Steam and Wine quit.\")," \
+    "globalThis.__GLUON_SETTINGS__.renderOptIn(J,\"notch\",\"notchBar\",\"Keep games below the notch\",\"On a MacBook with a notch, shrink full-screen games slightly and put a black bar at the top so the notch never covers them. Applies the next time a game starts.\")]});\n" \
     "globalThis.__GLUON_SETTINGS__.renderOptIn=(J,key,property,label,description)=>J(\"div\",{style:{paddingTop:12},children:[" \
     "J(\"label\",{style:{display:\"flex\",alignItems:\"center\",gap:12,cursor:\"pointer\"},children:[" \
     "J(\"input\",{type:\"checkbox\",role:\"switch\",name:\"gluon_\"+key,defaultChecked:globalThis.__GLUON_SETTINGS__[property]," \
@@ -49,8 +50,9 @@
     "J(\"p\",{role:\"status\",\"aria-live\":\"polite\",style:{marginLeft:28}})]});\n" \
     "if(typeof globalThis.addEventListener===\"function\"&&!globalThis.__GLUON_SETTINGS__.listeningPreload){" \
     "globalThis.__GLUON_SETTINGS__.listeningPreload=true;globalThis.addEventListener(\"storage\",e=>{" \
-    "const key=e.key===\"gluon.preload.changed\"?\"preload\":e.key===\"gluon.updates.changed\"?\"updates\":null;if(!key||!e.newValue)return;const g=globalThis.__GLUON_SETTINGS__;" \
-    "const enabled=e.newValue.startsWith(\"1:\");g[key===\"preload\"?\"preloadWine\":\"automaticUpdates\"]=enabled;const t=globalThis.document?.querySelector('input[name=gluon_'+key+']');if(t)t.checked=enabled})}\n" \
+    "const found={\"gluon.preload.changed\":[\"preload\",\"preloadWine\"],\"gluon.updates.changed\":[\"updates\",\"automaticUpdates\"],\"gluon.notch.changed\":[\"notch\",\"notchBar\"]}[e.key];" \
+    "if(!found||!e.newValue)return;const [key,property]=found,g=globalThis.__GLUON_SETTINGS__;" \
+    "const enabled=e.newValue.startsWith(\"1:\");g[property]=enabled;const t=globalThis.document?.querySelector('input[name=gluon_'+key+']');if(t)t.checked=enabled})}\n" \
     "globalThis.__GLUON_SETTINGS__.macOnlyLabel=(J,id)=>globalThis.__NOTPROTON_NATIVE_PLATFORM__?.mac32Only?.has(id)?" \
     "J(\"p\",{style:{color:\"#aab5bf\",fontSize:13,lineHeight:1.4,margin:\"10px 24px\"},children:\"32-bit Mac only · Requires a legacy Mac runtime\"}):null;\n" \
     "if(!globalThis.__GLUON_SETTINGS__.playBarDetail){const panels=new WeakMap();" \

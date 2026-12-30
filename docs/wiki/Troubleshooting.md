@@ -20,6 +20,10 @@ Try the game's action button in Steam to bring it forward. Check Mission Control
 
 Confirm the game has a Windows build and Gluon is the selected tool where Steam offers a choice. If Steam reports an OS error or the Play button stays disabled, record the exact message and check for a launcher log. A fresh launcher log means the launch reached Gluon. For a blank window or rendering problem, use the Wine log and test any graphics options one at a time. For missing sound or input, note the device and whether Steam's overlay or Steam Input is enabled. [Graphics and compatibility](Graphics-and-Compatibility.md).
 
+## The notch covers part of a game
+
+Turn on **Steam → Settings → Gluon → Keep games below the notch**, then restart the game. To change one game only, add `GLUON_NOTCH_BAR=1` to its launch options. [Settings and launch options](Settings-and-Launch-Options.md).
+
 ## Steam or Gluon Settings are missing
 
 Run `gluonctl status` and check `steamplay/steamplay.log` in the Gluon data folder. A pending state can mean Steam still needs to start so Gluon can validate the client. If the log reports incomplete hooks or a UI validation failure, include the recorded Steam build and that exact status. For an interrupted or outdated installation, quit Steam and Wine before running repair. [Installation and recovery](Getting-Started.md#check-repair-or-remove-the-installation) · [Steam compatibility and client updates](How-Gluon-Works.md#steam-compatibility-and-client-updates).
