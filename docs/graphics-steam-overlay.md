@@ -239,3 +239,30 @@ clean exits; the owner's observation establishes the visible overlay and popup.
 This result applies to Happy Wheels' DXMT/Metal path on this Mac. Other games,
 OpenGL and Vulkan overlay rendering, sound level and performance have not been
 separately validated. Metadata-refresh protection remains a distinct open issue.
+
+## Popup focus after Steam's December 2026 update
+
+Achievement popups stopped appearing in full-screen games. Steam's window log
+showed why: it drew them as `notificationtoasts_<id>_desktop` windows, behind the
+game. No `notificationtoasts_uid<appid>-<id>` window, the in-game kind, appeared in
+ten logged sessions of three games, not even for the popup Steam queues whenever a
+game's overlay starts.
+
+Steam's UI shows a popup, and plays its sound, wherever
+`FocusedAppWindowStore.GetFocusedOverlayAppID()` points. In a live session on
+2026-12-30 (client 1797911173) Steam reported the focused app and its process
+correctly through `RegisterForFocusChangeEvents`, while its separate overlay focus
+stayed at `0, 0`. Why the client never reports overlay focus is not established.
+
+`GLUON_OVERLAY_FOCUS_SCRIPT` in `steamplay/gluon_settings_js.h` fills that gap. When
+Steam reports no overlay focus, it answers with the focused app if that app uses
+Gluon and its own Steam overlay is running. A focus Steam reports itself always
+wins, other games are untouched, and popups return to the desktop when the game
+loses focus. The popup, its sound and its rendering remain Valve's.
+
+The same session used Steam's built-in `NotificationStore.TestAchievement`, which
+unlocks nothing. Without the change the popup opened on the desktop. With the
+overlay focus set by hand it opened in Happy Wheels, and the owner saw it in full
+screen. With this script running, Steam opened it in the game again.
+`steamplay/check-steam-ui.py` fails if a published client drops a name the script
+depends on.

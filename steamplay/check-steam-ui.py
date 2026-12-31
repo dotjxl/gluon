@@ -18,6 +18,11 @@ GATECHECK = ROOT / 'build/notproton/out/gatecheck'
 CDN = 'https://client-update.akamai.steamstatic.com/'
 CHANNELS = {'stable': 'steam_client_osx', 'beta': 'steam_client_publicbeta_osx'}
 PROBE = b'#AppProperties_Compat_SelectTool'
+# Gluon's popup focus script replaces and calls these by name.
+POPUP_FOCUS = (b'window.FocusedAppWindowStore=', b'window.NotificationStore=', b'window.appDetailsStore=',
+               b'GetFocusedAppID(){', b'GetFocusedOverlayAppID(){', b'GetFocusedOverlayPID(){',
+               b'GetAppsWithOverlayRunning(){', b'RequestAppDetails(',
+               b'SteamClient.System.UI.RegisterForFocusChangeEvents(')
 
 
 def fetch(name, limit):
@@ -69,6 +74,7 @@ def transform(source, directory, *, reject=False):
     for marker, expected in [(b'globalThis.__GLUON_SETTINGS__.render(', 1),
                              (b'globalThis.__GLUON_SETTINGS__.specifyVerified=', 1),
                              (b'globalThis.__GLUON_SETTINGS__.launchQuery=', 1),
+                             (b'globalThis.__GLUON_SETTINGS__.overlayFocus=', 1),
                              (b'playBarDetail?.(this)', 1), (b'case"notprotonWindows":', 1),
                              (b'npStore.SelectCollectionsAppFilterOption("notprotonWindows"', 1),
                              (b'.macOnlyLabel(', 1), (b'[`*.app`,`*.exe`]', 1)]:
@@ -87,7 +93,11 @@ def main():
         directory = Path(tmp)
         if args.channel:
             # Only parse the module. The browser imports referenced by it are never loaded.
-            patched = transform(published_module(args.channel), directory)
+            source = published_module(args.channel)
+            missing = [name.decode() for name in POPUP_FOCUS if name not in source]
+            if missing:
+                sys.exit('Steam changed how popups follow the focused game: ' + ', '.join(missing))
+            patched = transform(source, directory)
             syntax = subprocess.run(['node', '--input-type=module', '--check'], input=patched.read_bytes(),
                                     stderr=subprocess.PIPE, timeout=30)
             if syntax.returncode:

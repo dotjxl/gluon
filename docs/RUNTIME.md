@@ -21,7 +21,10 @@ keeps child processes in the same bundle. The host and Wine cooperate on focus,
 including Big Picture's Space. Cmd-Q requests cleanup of that session.
 
 Overlay insertion is limited to game images; Wine's server and built-in Windows
-helpers do not load it. Plain Wine uses msync by default. Startup logging reuses a
+helpers do not load it. Steam's popups, such as achievements, follow the focused
+Gluon game while its overlay runs; `GLUON_OVERLAY=0` leaves them on the desktop.
+
+Plain Wine uses msync by default. Startup logging reuses a
 timestamp for the initial environment snapshot. Session logs distinguish the game
 launcher returning from the remaining prefix becoming idle. The latter wait is
 retained because a game launcher can exit while its child game keeps running.

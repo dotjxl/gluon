@@ -154,5 +154,62 @@ const target={checked:true,disabled:false,closest:()=>({querySelector:()=>status
  await stage();
  assert.equal(queries,count,'unmount cancels pending work');
  assert.equal(timers.size,0);
- console.log('Gluon Settings switches, Mac-only tagline, launch status and failure recovery passed');
+ // Steam's popups follow its overlay focus, which stays 0 for a Gluon game.
+ // Use the focused app instead, but only for a Gluon game with an overlay.
+ const makeSteam=()=>{
+  const steam={requested:[],listeners:[],tools:{10:'gluon-proton',20:'',30:'gluon.none',50:'gluon'},overlays:[]};
+  steam.SteamClient={System:{UI:{RegisterForFocusChangeEvents:listener=>steam.listeners.push(listener)}}};
+  steam.appDetailsStore={GetAppDetails:id=>id in steam.tools?{strCompatToolName:steam.tools[id]}:undefined,
+                         RequestAppDetails:async id=>{steam.requested.push(id);throw Error('not available')}};
+  steam.NotificationStore={GetAppsWithOverlayRunning:()=>steam.overlays};
+  class FocusStore {
+   app=0;own=[0,0];
+   GetFocusedAppID(){return this.app}
+   GetFocusedOverlayAppID(){return this.own[0]}
+   GetFocusedOverlayPID(){return this.own[1]}
+  }
+  const store=new FocusStore();
+  steam.focus=(appid,pid)=>{store.app=appid;steam.listeners.forEach(listener=>listener({focusedApp:{appid,pid}}))};
+  steam.store=store;
+  steam.window=vm.createContext(steam);
+  return steam;
+ };
+ const script=fs.readFileSync(process.argv[2],'utf8');
+ const popupTarget=store=>[store.GetFocusedOverlayAppID(),store.GetFocusedOverlayPID()];
+ for(const early of [true,false]){
+  // Gluon's script normally runs before Steam creates its store.
+  const steam=makeSteam(), {store}=steam;
+  if(!early)steam.FocusedAppWindowStore=store;
+  vm.runInContext(script,steam);
+  if(early){
+   assert.equal(steam.FocusedAppWindowStore,undefined);
+   vm.runInContext('FocusedAppWindowStore=store',steam);
+  }
+  assert.equal(steam.FocusedAppWindowStore,store,'Steam keeps its own store');
+  assert.equal(Object.getOwnPropertyDescriptor(steam,'FocusedAppWindowStore').writable,true);
+  vm.runInContext(script,steam);
+  assert.equal(steam.listeners.length,1,'later chunks do not install it twice');
+  assert.deepEqual(popupTarget(store),[0,0],'nothing is focused');
+  steam.focus(10,1234);
+  assert.deepEqual(popupTarget(store),[0,0],'a game without an overlay keeps desktop popups');
+  steam.overlays=[10,20,30,40];
+  assert.deepEqual(popupTarget(store),[10,1234],'popups follow the focused Gluon game');
+  steam.focus(769,1);
+  assert.deepEqual(popupTarget(store),[0,0],'popups return to the desktop with Steam');
+  for(const id of [20,30])steam.focus(id,5),assert.deepEqual(popupTarget(store),[0,0],'other games are untouched');
+  for(let i=0;i<3;i++)steam.focus(40,6);
+  assert.deepEqual(popupTarget(store),[0,0],'unknown tools are untouched');
+  assert.equal(steam.requested.filter(id=>id===40).length,1,'details are requested once');
+  store.own=[20,77];steam.focus(10,1234);
+  assert.deepEqual(popupTarget(store),[20,77],"Steam's own focus wins");
+  store.own=[0,0];store.app=50;steam.overlays=[50];
+  assert.deepEqual(popupTarget(store),[50,0],'a process ID from another game is never used');
+  steam.NotificationStore=undefined;
+  assert.deepEqual(popupTarget(store),[0,0],'a changed Steam falls back to its own answer');
+ }
+ const changedSteam=makeSteam();
+ changedSteam.FocusedAppWindowStore={};
+ vm.runInContext(script,changedSteam);
+ assert.deepEqual(Object.keys(changedSteam.FocusedAppWindowStore),[],'an unknown store is left alone');
+ console.log('Gluon Settings switches, Mac-only tagline, launch status, popup focus and failure recovery passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

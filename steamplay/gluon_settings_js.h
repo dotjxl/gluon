@@ -12,6 +12,26 @@
     "if(p?.windowsLaunchOnly?.has(this.appid)||p?.windows?.has(this.appid)&&!p.mac?.has(this.appid))return false;" \
     "return !(globalThis.__GLUON_SETTINGS__?.effectiveMac32&&p?.mac32?.has(this.appid))}"
 
+// Steam draws a popup, and plays its sound, wherever its overlay focus is. The
+// Mac client never reports that focus for a Gluon game, so achievements were
+// drawn on the desktop behind a full-screen game. Steam does know which app is
+// focused: answer with it while that Gluon game's own Steam overlay is running.
+// A focus that Steam reports itself always wins.
+#define GLUON_OVERLAY_FOCUS_SCRIPT \
+    "if(!globalThis.__GLUON_SETTINGS__.overlayFocus){globalThis.__GLUON_SETTINGS__.overlayFocus=store=>{" \
+    "const ownApp=store?.GetFocusedOverlayAppID,ownPid=store?.GetFocusedOverlayPID;let focus={};const asked=new Set();" \
+    "if([ownApp,ownPid,store?.GetFocusedAppID].some(f=>typeof f!==\"function\"))return;" \
+    "const tool=id=>globalThis.appDetailsStore?.GetAppDetails(id)?.strCompatToolName," \
+    "game=()=>{try{const id=store.GetFocusedAppID();return id&&/^(gluon|gluon-proton)$/.test(tool(id)||\"\")&&" \
+    "globalThis.NotificationStore.GetAppsWithOverlayRunning().includes(id)?id:0}catch{return 0}};" \
+    "store.GetFocusedOverlayAppID=()=>ownApp.call(store)||game();" \
+    "store.GetFocusedOverlayPID=()=>{if(ownApp.call(store))return ownPid.call(store);const id=game();return id&&id===focus.appid&&focus.pid||0};" \
+    "try{globalThis.SteamClient.System.UI.RegisterForFocusChangeEvents(e=>{focus=e?.focusedApp||{};const id=focus.appid;" \
+    "if(!id||asked.has(id))return;asked.add(id);try{if(!tool(id))globalThis.appDetailsStore.RequestAppDetails(id)?.catch?.(()=>{})}catch{}})}catch{}};" \
+    "const install=globalThis.__GLUON_SETTINGS__.overlayFocus,name=\"FocusedAppWindowStore\";" \
+    "if(globalThis[name])install(globalThis[name]);else Object.defineProperty(globalThis,name,{configurable:true,enumerable:true,get:()=>undefined," \
+    "set:value=>{Object.defineProperty(globalThis,name,{value,configurable:true,enumerable:true,writable:true});install(value)}});}\n"
+
 // An actual Settings section, using the page's JSX runtime and an accessible
 // switch. The native command never writes a Steam compatibility mapping.
 #define GLUON_SETTINGS_SCRIPT \
@@ -71,5 +91,6 @@
     "if(!live())return;if(current.text!==text){current.text=text;panel.forceUpdate();}" \
     "if(panel.state.unGameActionID===action||text)current.grace=0;else if(!current.grace)current.grace=now+2000;" \
     "if(now<current.deadline&&(!current.grace||now<current.grace))setTimeout(refresh,350);};setTimeout(refresh,0);}" \
-    "return state?.text||stock;};}\n"
+    "return state?.text||stock;};}\n" \
+    GLUON_OVERLAY_FOCUS_SCRIPT
 #endif
